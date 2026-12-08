@@ -6,6 +6,7 @@ import {
   type ModelProviderAdapter,
   type ModuleRuntimeStatus,
 } from '@powerstation/shared';
+import { compileCanonicalIrForVendor } from '../../model/ir-compiler.js';
 
 export type FetchLike = typeof fetch;
 
@@ -30,7 +31,8 @@ function compileMessagesToOpenAi(request: ModelGatewayRequest): Array<Record<str
     out.push({ role: 'system', content: systemText });
   }
 
-  for (const msg of request.messages) {
+  const compiled = compileCanonicalIrForVendor(request.messages, 'openai');
+  for (const msg of compiled.messages) {
     out.push(...compileSingleMessage(msg));
   }
 

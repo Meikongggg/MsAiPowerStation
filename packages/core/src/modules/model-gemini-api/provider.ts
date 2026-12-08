@@ -5,6 +5,7 @@ import {
   type ModelProviderAdapter,
   type ModuleRuntimeStatus,
 } from '@powerstation/shared';
+import { compileCanonicalIrForVendor, sanitizeToolsForVendor } from '../../model/ir-compiler.js';
 
 export type FetchLike = typeof fetch;
 
@@ -97,10 +98,11 @@ export class GeminiApiProvider implements ModelProviderAdapter {
       .filter(Boolean)
       .join('\n\n');
 
-    const sortedTools = [...request.tools].sort((a, b) => a.name.localeCompare(b.name));
+    const sortedTools = sanitizeToolsForVendor(request.tools, 'gemini');
+    const compiledIr = compileCanonicalIrForVendor(request.messages, 'gemini');
 
     const body: Record<string, unknown> = {
-      contents: compileContentsToGemini(request),
+      contents: compileContentsToGemini({ ...request, messages: compiledIr.messages }),
     };
     if (systemText) {
       body['systemInstruction'] = { parts: [{ text: systemText }] };
