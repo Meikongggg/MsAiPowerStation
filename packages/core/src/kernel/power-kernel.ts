@@ -8,6 +8,7 @@ import {
 import {
   ApprovalsDao,
   AuditLogDao,
+  CliQuotaDao,
   LedgerDao,
   OutboxDao,
   RawEventsDao,
@@ -37,6 +38,7 @@ export interface KernelContext {
     rawEvents: RawEventsDao;
     ledger: LedgerDao;
     auditLog: AuditLogDao;
+    cliQuota: CliQuotaDao;
   };
   readonly eventBus: TypedEventBus;
   readonly registry: ModuleRegistry;
@@ -115,6 +117,7 @@ export class PowerKernel {
         rawEvents: new RawEventsDao(params.db),
         ledger: new LedgerDao(params.db),
         auditLog: new AuditLogDao(params.db),
+        cliQuota: new CliQuotaDao(params.db),
       },
       eventBus,
       registry,

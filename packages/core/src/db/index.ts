@@ -8,6 +8,14 @@ export {
   type SessionRow,
   type TaskRunRow,
 } from './dao/sessions.js';
+export {
+  CliQuotaDao,
+  type CliQuotaEventRow,
+  type CliQuotaEventType,
+  type CliQuotaProvider,
+  type CliQuotaSnapshotRow,
+  type CliQuotaWindowType,
+} from './dao/cli-quota.js';
 export { ApprovalsDao, type ApprovalRow } from './dao/approvals.js';
 export {
   AuditLogDao,
