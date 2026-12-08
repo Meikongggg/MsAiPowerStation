@@ -26,6 +26,7 @@ import { DingTalkSessionRouter } from './session-router.js';
 import { DingTalkStreamClient, type StreamRobotMessagePayload } from './stream-client.js';
 
 export { parseSlashCommand, type ParsedSlashCommand } from './slash-commands.js';
+export { buildCostDashboardIntent } from './cost-formatter.js';
 export { DingTalkSessionRouter, type RouteResult } from './session-router.js';
 export { DingTalkOpenApiClient, serializeCardParams } from './openapi-client.js';
 export { DingTalkCardRenderer } from './card-renderer.js';
