@@ -60,6 +60,7 @@ export function LiveOps({ liveTracesBySession, refreshToken }: LiveOpsProps) {
         <TaskStreamDrawer
           sessionId={selectedSessionId}
           traces={activeTraces}
+          refreshToken={refreshToken}
           onInstructionSent={() => void loadSnapshot()}
         />
       </div>

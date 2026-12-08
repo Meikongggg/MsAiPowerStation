@@ -37,14 +37,23 @@ export function createTaskRoutes(deps: { kernel: PowerKernel; taskManager: TaskM
     const runs = deps.kernel.ctx.daos.sessions
       .listTaskRuns(50)
       .filter((r) => r.session_id === sessionId);
-    const latestRun = runs[0];
-    const flightEntries = latestRun
-      ? deps.kernel.ctx.flightRecorder.readEntries(latestRun.run_id)
+    const requestedRunId = c.req.query('runId');
+    const targetRun = requestedRunId
+      ? runs.find((r) => r.run_id === requestedRunId) ?? runs[0]
+      : runs[0];
+    const flightEntries = targetRun
+      ? deps.kernel.ctx.flightRecorder.readEntries(targetRun.run_id)
       : [];
 
     return c.json({
       ok: true,
-      data: { session, messages, runs, flightEntries },
+      data: {
+        session,
+        messages,
+        runs,
+        selectedRunId: targetRun?.run_id ?? null,
+        flightEntries,
+      },
       serverTimeMs: Date.now(),
     });
   });
