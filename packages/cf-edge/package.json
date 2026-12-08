@@ -1,0 +1,15 @@
+{
+  "name": "@powerstation/cf-edge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@powerstation/shared": "workspace:*",
+    "zod": "^3.24.2"
+  }
+}

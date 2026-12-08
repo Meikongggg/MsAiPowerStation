@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+*.tsbuildinfo
+
+# Local environment & secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.secret
+*.token
+
+# Logs & OS
+logs/
+*.log
+.DS_Store
+
+# IDE & tools
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.wrangler/
+coverage/
+
+# Local design / spec / plan docs (keep local, do not commit)
+design/
+plan/
+sdd/
