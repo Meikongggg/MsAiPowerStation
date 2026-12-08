@@ -81,6 +81,22 @@ describe('T1.15 Phase 1 End-to-End Acceptance Suite', () => {
       startHttpServers: false,
       openAiFetch: mockOpenAiFetch,
       dingTalkFetch: mockDingTalkFetch,
+      codexRunProcess: async () => ({
+        exitCode: 1,
+        stdout: '',
+        stderr: '429 mocked unavailable in phase1 e2e',
+        timedOut: null,
+        aborted: false,
+        rateLimited: true,
+      }),
+      geminiCliRunProcess: async () => ({
+        exitCode: 1,
+        stdout: '',
+        stderr: '429 mocked unavailable in phase1 e2e',
+        timedOut: null,
+        aborted: false,
+        rateLimited: true,
+      }),
     });
 
     try {
@@ -204,5 +220,5 @@ describe('T1.15 Phase 1 End-to-End Acceptance Suite', () => {
     } finally {
       await station.shutdown('e2e_done');
     }
-  });
+  }, 15_000);
 });

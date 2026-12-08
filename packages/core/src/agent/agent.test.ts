@@ -155,8 +155,11 @@ describe('T1.10 AgentLoop, TaskManager & tools-core process group kill', () => {
     });
 
     // Wait briefly for grandchild PID to be written
-    const deadline = Date.now() + 2000;
-    while (!fs.existsSync(pidFile) && Date.now() < deadline) {
+    const deadline = Date.now() + 3000;
+    while (
+      (!fs.existsSync(pidFile) || fs.readFileSync(pidFile, 'utf8').trim().length === 0) &&
+      Date.now() < deadline
+    ) {
       await new Promise((r) => setTimeout(r, 25));
     }
     const grandchildPid = Number.parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10);

@@ -93,8 +93,11 @@ export function initDefaultConfigs(hubHome?: string): HubPaths {
     const defaultHub = HubConfigSchema.parse({
       modules: {
         'channel-dingtalk': { enabled: true, config_ref: 'config/dingtalk.yaml' },
+        'model-codex-cli': { enabled: true, config_ref: 'config/models.yaml' },
+        'model-gemini-cli': { enabled: true, config_ref: 'config/models.yaml' },
         'model-openai-api': { enabled: true, config_ref: 'config/models.yaml' },
         'model-gemini-api': { enabled: true, config_ref: 'config/models.yaml' },
+        'model-ollama': { enabled: false, config_ref: 'config/models.yaml' },
         'tools-core': { enabled: true },
         'tools-playwright': { enabled: false },
       },

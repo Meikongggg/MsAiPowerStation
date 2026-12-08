@@ -5,12 +5,22 @@ import { AgentLoop, TaskManager } from './agent/index.js';
 import { openHubDatabase, runMigrations, type SqliteDb } from './db/index.js';
 import { PowerKernel } from './kernel/index.js';
 import { HubModelGateway } from './model/gateway.js';
+import { parseInlineTierOverride } from './model/router.js';
 import {
+  buildCostDashboardIntent,
   DingTalkChannelModule,
   parseFallbackApprovalReply,
   parseSlashCommand,
 } from './modules/channel-dingtalk/index.js';
+import { CodexCliModule } from './modules/model-codex-cli/index.js';
+import type { CodexRunOptions, CodexRunResult } from './modules/model-codex-cli/runner.js';
 import { GeminiApiModule } from './modules/model-gemini-api/index.js';
+import { GeminiCliModule } from './modules/model-gemini-cli/index.js';
+import type {
+  GeminiCliRunOptions,
+  GeminiCliRunResult,
+} from './modules/model-gemini-cli/runner.js';
+import { OllamaModule } from './modules/model-ollama/index.js';
 import { OpenAiApiModule } from './modules/model-openai-api/index.js';
 import { ToolsCoreModule } from './modules/tools-core/index.js';
 import {
@@ -41,12 +51,16 @@ export interface BootstrapOptions {
   openAiFetch?: typeof fetch;
   geminiFetch?: typeof fetch;
   dingTalkFetch?: typeof fetch;
+  ollamaFetch?: typeof fetch;
+  codexRunProcess?: (opts: CodexRunOptions) => Promise<CodexRunResult>;
+  geminiCliRunProcess?: (opts: GeminiCliRunOptions) => Promise<GeminiCliRunResult>;
 }
 
 export interface RunningPowerStation {
   kernel: PowerKernel;
   db: SqliteDb;
   logger: HubLogger;
+  modelGateway: HubModelGateway;
   taskManager: TaskManager;
   approvalService: ApprovalService;
   policyGuard: PolicyGuard;
@@ -100,19 +114,31 @@ export async function bootstrapPowerStation(
     ...(options.disableLiveDingTalkStream ? { disableLiveStream: true } : {}),
     ...(options.dingTalkFetch ? { fetchFn: options.dingTalkFetch } : {}),
   });
+  const codexCliModule = new CodexCliModule(
+    options.codexRunProcess ? { runProcess: options.codexRunProcess } : {},
+  );
+  const geminiCliModule = new GeminiCliModule(
+    options.geminiCliRunProcess ? { runProcess: options.geminiCliRunProcess } : {},
+  );
   const openAiModule = new OpenAiApiModule(
     options.openAiFetch ? { fetchFn: options.openAiFetch } : {},
   );
   const geminiModule = new GeminiApiModule(
     options.geminiFetch ? { fetchFn: options.geminiFetch } : {},
   );
+  const ollamaModule = new OllamaModule(
+    options.ollamaFetch ? { fetchFn: options.ollamaFetch } : {},
+  );
   const toolsCoreModule = new ToolsCoreModule(
     options.allowDirectShellInTest ? { allowDirectShellInTest: true } : {},
   );
 
   kernel.registerModule(dingTalkModule);
+  kernel.registerModule(codexCliModule);
+  kernel.registerModule(geminiCliModule);
   kernel.registerModule(openAiModule);
   kernel.registerModule(geminiModule);
+  kernel.registerModule(ollamaModule);
   kernel.registerModule(toolsCoreModule);
 
   const bootRes = await kernel.boot({ skipCrashCheck: options.startHttpServers === false });
@@ -185,6 +211,44 @@ export async function bootstrapPowerStation(
         }
         return;
       }
+      if (slash.command === 'cost') {
+        const snapshot = await modelGateway.getQuotaSnapshot();
+        const intent = buildCostDashboardIntent(snapshot, slash.period);
+        await dingTalkModule.renderDashboard(
+          { spaceType: msg.spaceType, spaceId: msg.spaceId },
+          intent,
+        );
+        return;
+      }
+      if (slash.command === 'model') {
+        const targetSid = 'chat:main';
+        const nextAlias = slash.alias ?? null;
+        kernel.ctx.daos.sessions.upsertSession({
+          sessionId: targetSid,
+          shortId: null,
+          sessionKey: targetSid,
+          scopeType: 'global',
+          title: 'Main Chat',
+        });
+        kernel.ctx.daos.sessions.setModelOverride(targetSid, nextAlias);
+        await dingTalkModule.renderStreamUpdate(
+          { spaceType: msg.spaceType, spaceId: msg.spaceId },
+          {
+            sessionId: targetSid,
+            runId: `cmd_${Date.now()}`,
+            shortId: null,
+            title: '模型绑定更新',
+            statusLabel: '✅ 已切换',
+            phase: 'completed',
+            contentMarkdown: nextAlias
+              ? `已将当前会话模型绑定为 \`${nextAlias}\`（输入 \`/model\` 可恢复默认路由）。`
+              : '已清除会话模型覆写，恢复 `models.yaml` 默认双 Pro 路由。',
+            traceLines: [],
+            isFinal: true,
+          },
+        );
+        return;
+      }
       if (slash.command === 'diag' && slash.debugModule) {
         logger.enableModuleDebug(slash.debugModule, slash.debugTtlSec ?? 900);
         return;
@@ -196,10 +260,15 @@ export async function bootstrapPowerStation(
       sessionId: 'chat:main',
       cleanedText: msg.text,
     };
+    const inline = parseInlineTierOverride(routed.cleanedText);
+    const sessionRow = kernel.ctx.daos.sessions.getById(routed.sessionId);
+    const effectiveOverride = inline.overrideAlias ?? sessionRow?.model_override ?? undefined;
+
     const { promise } = taskManager.startTask({
       sessionId: routed.sessionId,
-      userText: routed.cleanedText,
+      userText: inline.cleanedText || routed.cleanedText,
       triggerSource: 'dingtalk_chat',
+      ...(effectiveOverride ? { overrideAlias: effectiveOverride } : {}),
     });
 
     const out = await promise;
@@ -290,6 +359,7 @@ export async function bootstrapPowerStation(
     kernel,
     db,
     logger,
+    modelGateway,
     taskManager,
     approvalService,
     policyGuard,

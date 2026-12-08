@@ -216,8 +216,22 @@ export const ModelsConfigSchema = z
       .object({
         L0: z.array(z.string()).default([]),
         L1: z.array(z.string()).default(['gemini_api:gemini-3.5-flash-lite', 'openai_api:gpt-6-luna']),
-        L2: z.array(z.string()).default(['gemini_api:gemini-3.8-flash', 'openai_api:gpt-6.2-sol']),
-        L3: z.array(z.string()).default(['gemini_api:gemini-4-carbon', 'openai_api:o3']),
+        L2: z
+          .array(z.string())
+          .default([
+            'codex_cli:auto',
+            'gemini_cli:auto',
+            'gemini_api:gemini-3.8-flash',
+            'openai_api:gpt-6.2-sol',
+          ]),
+        L3: z
+          .array(z.string())
+          .default([
+            'codex_cli:auto',
+            'gemini_cli:auto',
+            'gemini_api:gemini-4-carbon',
+            'openai_api:o3',
+          ]),
       })
       .default({}),
     budget: z
