@@ -57,7 +57,7 @@ export class GeminiCliProvider implements ModelProviderAdapter {
   private readonly probeBin: () => { ok: boolean; detail: string };
 
   constructor(options: GeminiCliProviderOptions = {}) {
-    this.bin = options.bin ?? 'gemini';
+    this.bin = options.bin ?? 'agy';
     this.quotaManager = options.quotaManager;
     this.silenceTimeoutMs = options.silenceTimeoutMs ?? 90_000;
     this.totalTimeoutMs = options.totalTimeoutMs ?? 600_000;
@@ -91,6 +91,7 @@ export class GeminiCliProvider implements ModelProviderAdapter {
       bin: this.bin,
       prompt,
       model: modelId,
+      mode: 'plan',
       silenceTimeoutMs: this.silenceTimeoutMs,
       totalTimeoutMs: this.totalTimeoutMs,
       ...(request.abortSignal ? { abortSignal: request.abortSignal } : {}),

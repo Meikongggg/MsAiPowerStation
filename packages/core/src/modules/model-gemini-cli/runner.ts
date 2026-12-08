@@ -6,7 +6,7 @@ export interface GeminiCliRunOptions {
   prompt: string;
   cwd?: string;
   model?: string;
-  disableNestedSandbox?: boolean;
+  mode?: 'plan' | 'accept-edits' | 'auto';
   silenceTimeoutMs?: number;
   totalTimeoutMs?: number;
   abortSignal?: AbortSignal;
@@ -42,7 +42,7 @@ export function isGeminiRateLimitOutput(text: string): boolean {
   return GEMINI_RATE_LIMIT_RE.test(text);
 }
 
-export function probeGeminiCliBinary(bin = 'gemini'): { ok: boolean; detail: string } {
+export function probeGeminiCliBinary(bin = 'agy'): { ok: boolean; detail: string } {
   try {
     const out = execFileSync(bin, ['--version'], {
       encoding: 'utf8',
@@ -58,22 +58,27 @@ export function probeGeminiCliBinary(bin = 'gemini'): { ok: boolean; detail: str
 }
 
 /**
- * S1-A 隔离执行 Gemini CLI 子进程：
- * - 禁用自带外挂 MCP、严禁嵌套 Seatbelt；
+ * S1-A 隔离执行 Antigravity CLI (`agy`) 子进程（复用 Google AI Pro 订阅额度）：
+ * - 非交互无头模式：`agy -p <prompt> --output-format text --mode plan`（默认只读模式防绕过 PolicyGuard）；
+ * - stdout 严格承载正文，stderr 承载诊断/报错；
  * - detached 独立进程组 + 90s 无输出静默看门狗 + 600s 总时长上限，超时 kill(-pgid, SIGKILL)。
  */
 export function runGeminiCliProcess(options: GeminiCliRunOptions): Promise<GeminiCliRunResult> {
-  const bin = options.bin ?? 'gemini';
+  const bin = options.bin ?? 'agy';
   const silenceMs = options.silenceTimeoutMs ?? 90_000;
   const totalMs = options.totalTimeoutMs ?? 600_000;
+  const mode = options.mode ?? 'plan';
 
   const args: string[] = options.extraArgs
     ? [...options.extraArgs]
     : [
-        ...(options.disableNestedSandbox ? ['--sandbox=false'] : []),
-        ...(options.model && options.model !== 'auto' ? ['-m', options.model] : []),
         '-p',
         options.prompt,
+        '--output-format',
+        'text',
+        '--mode',
+        mode,
+        ...(options.model && options.model !== 'auto' ? ['--model', options.model] : []),
       ];
 
   return new Promise<GeminiCliRunResult>((resolve) => {
@@ -83,7 +88,6 @@ export function runGeminiCliProcess(options: GeminiCliRunOptions): Promise<Gemin
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
-        GEMINI_DISABLE_MCP: '1',
       },
     });
 

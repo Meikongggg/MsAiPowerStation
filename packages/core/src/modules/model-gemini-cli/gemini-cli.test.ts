@@ -104,4 +104,33 @@ describe('T2.3 model-gemini-cli adapter & silence watchdog', () => {
 
     expect(res.timedOut).toBe('silence');
   });
+
+  it('defaults to agy binary in plan mode and ignores 429 keywords when exitCode=0', async () => {
+    let seenBin = '';
+    let seenMode = '';
+    const provider = new GeminiCliProvider({
+      runProcess: async (opts) => {
+        seenBin = opts.bin ?? '';
+        seenMode = opts.mode ?? '';
+        opts.onChunk?.('Antigravity Pro reply mentioning 429 quota');
+        return {
+          exitCode: 0,
+          stdout: 'Antigravity Pro reply mentioning 429 quota',
+          stderr: '',
+          timedOut: null,
+          aborted: false,
+          rateLimited: false,
+        };
+      },
+    });
+
+    const chunks: CanonicalChunk[] = [];
+    for await (const c of provider.stream(baseReq())) {
+      chunks.push(c);
+    }
+
+    expect(seenBin).toBe('agy');
+    expect(seenMode).toBe('plan');
+    expect(chunks.some((c) => c.type === 'text_delta' && c.text.includes('Antigravity Pro'))).toBe(true);
+  });
 });

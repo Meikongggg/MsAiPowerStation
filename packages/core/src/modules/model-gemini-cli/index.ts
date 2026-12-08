@@ -14,8 +14,8 @@ export { probeGeminiCliBinary, runGeminiCliProcess } from './runner.js';
 
 export const GEMINI_CLI_MANIFEST: PowerModuleManifest = {
   id: 'model-gemini-cli',
-  name: 'Gemini CLI (Google AI Pro)',
-  version: '0.1.0',
+  name: 'Antigravity CLI (Google AI Pro)',
+  version: '0.2.0',
   kind: 'model_provider',
   dependencies: [],
   configDomain: 'models',
@@ -45,10 +45,10 @@ export class GeminiCliModule implements PowerModule<KernelContext> {
   async start(): Promise<void> {
     if (!this.ctx || !this.provider) return;
     this.ctx.registry.registerModelProvider(this.provider);
-    const bin = this.options.bin ?? 'gemini';
+    const bin = this.options.bin ?? 'agy';
     const ext: ConsoleExtension = {
       moduleId: this.manifest.id,
-      sectionTitle: 'Google Gemini CLI (Pro 订阅池)',
+      sectionTitle: 'Google Antigravity CLI / agy (Pro 订阅池)',
       getUiMeta: () => [],
       runDiagnostic: async () => {
         const res = this.options.probeBin ? this.options.probeBin() : probeGeminiCliBinary(bin);

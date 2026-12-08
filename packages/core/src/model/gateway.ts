@@ -64,7 +64,16 @@ export class HubModelGateway implements ModelGateway {
       } else {
         const explicit = parseCandidate(override);
         if (explicit) {
-          return { tier, candidates: [explicit] };
+          const list: RouteCandidate[] = [explicit];
+          if (explicit.channel === 'gemini_cli' && explicit.modelId === 'auto') {
+            list.push(
+              { channel: 'gemini_api', modelId: 'gemini-3.8-flash' },
+              { channel: 'gemini_api', modelId: 'gemini-3.5-flash-lite' },
+            );
+          } else if (explicit.channel === 'codex_cli' && explicit.modelId === 'auto') {
+            list.push({ channel: 'openai_api', modelId: 'gpt-6.2-sol' });
+          }
+          return { tier, candidates: list };
         }
         candidates = modelsCfg.tiers[tier]
           .map(parseCandidate)
