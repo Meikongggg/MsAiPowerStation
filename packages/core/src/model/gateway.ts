@@ -102,7 +102,9 @@ export class HubModelGateway implements ModelGateway {
 
       for await (const chunk of adapter.stream(delegatedReq)) {
         if (chunk.type === 'error') {
-          if (chunk.retryable && !yieldedContent) {
+          const canFallback =
+            !yieldedContent && (chunk.retryable || chunk.code === 'CFG_KEYCHAIN_UNAVAILABLE');
+          if (canFallback) {
             hadRetryableError = true;
             lastError = chunk;
             this.ledger.recordUsage({

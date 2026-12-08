@@ -68,13 +68,19 @@ export class OpenAiApiModule implements PowerModule<KernelContext> {
             steps: [{ name: 'GET /v1/models', ok: res.ok, detail: res.detail }],
           };
         } catch (err) {
+          const cause =
+            err instanceof Error && err.cause instanceof Error
+              ? ` (${err.cause.message})`
+              : err instanceof Error && err.cause
+                ? ` (${String(err.cause)})`
+                : '';
           return {
             ok: false,
             steps: [
               {
                 name: 'GET /v1/models',
                 ok: false,
-                detail: err instanceof Error ? err.message : String(err),
+                detail: `${err instanceof Error ? err.message : String(err)}${cause}`,
               },
             ],
           };

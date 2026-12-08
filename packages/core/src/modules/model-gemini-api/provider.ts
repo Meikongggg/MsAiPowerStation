@@ -66,7 +66,7 @@ export class GeminiApiProvider implements ModelProviderAdapter {
 
   constructor(options: GeminiProviderOptions) {
     this.getApiKey = options.getApiKey;
-    this.defaultModel = options.defaultModel ?? 'gemini-2.5-flash';
+    this.defaultModel = options.defaultModel ?? 'gemini-3.8-flash';
     this.baseUrl = (options.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
     this.fetchFn = options.fetchFn ?? fetch;
   }

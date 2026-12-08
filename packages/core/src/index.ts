@@ -25,6 +25,7 @@ import { initDefaultConfigs } from './storage/fs-ssot.js';
 import { KeychainStore, type KeychainBackend } from './storage/keychain.js';
 import { HubLogger } from './storage/logger.js';
 import { assertNotRoot } from './storage/paths.js';
+import { configureGlobalFetchProxy } from './storage/proxy-bootstrap.js';
 
 export function getCoreVersion(): string {
   return SHARED_VERSION;
@@ -52,6 +53,8 @@ export interface RunningPowerStation {
   redactor: SecretRedactor;
   adminApp: ReturnType<typeof createAdminApp>;
   dingTalkModule: DingTalkChannelModule;
+  bootstrapUrl?: string;
+  logFilePath: string;
   shutdown: (reason?: string) => Promise<void>;
 }
 
@@ -77,6 +80,18 @@ export async function bootstrapPowerStation(
     logFilePath: paths.hubLogPath,
     redactStr: (s) => redactor.redactText(s).redacted,
   });
+
+  if (options.startHttpServers !== false) {
+    const proxyCfg = configureGlobalFetchProxy();
+    if (proxyCfg.source !== 'none') {
+      logger.info('network', 'Configured global fetch proxy', {
+        source: proxyCfg.source,
+        httpsProxy: proxyCfg.httpsProxy,
+        httpProxy: proxyCfg.httpProxy,
+        noProxy: proxyCfg.noProxy,
+      });
+    }
+  }
 
   const kernel = new PowerKernel({ paths, db, keychain, logger });
   kernel.ctx.flightRecorder.setRedactor((s) => redactor.redactText(s).redacted);
@@ -240,6 +255,7 @@ export async function bootstrapPowerStation(
 
   let closeAdminHttp: (() => Promise<void>) | null = null;
   let closeWebhookHttp: (() => Promise<void>) | null = null;
+  let bootstrapUrl: string | undefined;
 
   if (options.startHttpServers !== false) {
     const adminSrv = startAdminServer({
@@ -255,11 +271,8 @@ export async function bootstrapPowerStation(
     });
     closeAdminHttp = adminSrv.close;
     closeWebhookHttp = webhookSrv.close;
+    bootstrapUrl = `http://127.0.0.1:${hubCfg.runtime.admin_port}/auth/bootstrap?token=${adminSrv.auth.bootstrapToken}`;
     logger.info('server', `Admin Console listening on http://127.0.0.1:${hubCfg.runtime.admin_port}`);
-    logger.info(
-      'server',
-      `Bootstrap URL: http://127.0.0.1:${hubCfg.runtime.admin_port}/auth/bootstrap?token=${adminSrv.auth.bootstrapToken}`,
-    );
   }
 
   const shutdown = async (reason = 'shutdown') => {
@@ -283,6 +296,8 @@ export async function bootstrapPowerStation(
     redactor,
     adminApp,
     dingTalkModule,
+    ...(bootstrapUrl ? { bootstrapUrl } : {}),
+    logFilePath: paths.hubLogPath,
     shutdown,
   };
 }
@@ -294,6 +309,11 @@ const isMainEntry =
 if (isMainEntry) {
   bootstrapPowerStation()
     .then((station) => {
+      console.log('\n⚡ MsAiPowerStation started');
+      if (station.bootstrapUrl) {
+        console.log(`   Admin Console (one-time login): ${station.bootstrapUrl}`);
+      }
+      console.log(`   Log file: ${station.logFilePath}\n`);
       const handleSignal = (sig: string) => {
         void station.shutdown(sig).finally(() => process.exit(0));
       };

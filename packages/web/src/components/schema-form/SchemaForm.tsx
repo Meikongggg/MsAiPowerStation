@@ -1,4 +1,44 @@
+import { useEffect, useState } from 'react';
 import type { ConfigFieldUiMeta } from '@powerstation/shared';
+
+function StringListInput({
+  values,
+  onChange,
+}: {
+  values: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const joined = values.join(', ');
+  const [draft, setDraft] = useState(joined);
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(joined);
+  }, [joined, focused]);
+
+  return (
+    <input
+      type="text"
+      value={draft}
+      placeholder="多个值用英文逗号分隔，例如: item1, item2"
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        setDraft(values.join(', '));
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        const nextArr = raw
+          .split(/[,\n]/)
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0);
+        onChange(nextArr);
+      }}
+      className="w-full rounded-md bg-slate-950 border border-slate-700 px-3 py-1.5 text-sm text-slate-100 font-mono"
+    />
+  );
+}
 
 export function getByPath(obj: Record<string, unknown>, dotPath: string): unknown {
   return dotPath.split('.').reduce<unknown>((acc, key) => {
@@ -49,6 +89,8 @@ export function SchemaForm({
   onUpdateSecret,
 }: SchemaFormProps) {
   const sorted = [...fields].sort((a, b) => a.order - b.order);
+  const [secretMsg, setSecretMsg] = useState<Record<string, string>>({});
+  const [savingSecret, setSavingSecret] = useState<Record<string, boolean>>({});
 
   return (
     <div className="space-y-4">
@@ -126,18 +168,23 @@ export function SchemaForm({
         if (field.widget === 'secret-keychain') {
           const account = field.keychainAccount ?? field.path;
           const meta = secretStatusMap?.[account];
+          const busy = Boolean(savingSecret[account]);
+          const msg = secretMsg[account];
           return (
             <div key={field.path} className="p-3 rounded-lg border border-slate-800 bg-slate-900/60">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <div>
                   <div className="text-sm font-medium text-slate-100">{field.label}</div>
-                  <div className="text-xs text-slate-400 font-mono">Keychain: {account}</div>
+                  {field.description && (
+                    <div className="text-xs text-slate-400 mt-0.5">{field.description}</div>
+                  )}
+                  <div className="text-xs text-slate-500 font-mono mt-0.5">Keychain: {account}</div>
                 </div>
                 <span
-                  className={`text-xs px-2 py-0.5 rounded-full ${
+                  className={`shrink-0 text-xs px-2 py-0.5 rounded-full ${
                     meta?.configured
                       ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
-                      : 'bg-slate-800 text-slate-400'
+                      : 'bg-amber-950/60 text-amber-300 border border-amber-800/60'
                   }`}
                 >
                   {meta?.configured ? `已配置 (${meta.masked ?? '********'})` : '未配置'}
@@ -149,11 +196,24 @@ export function SchemaForm({
                   onSubmit={(e) => {
                     e.preventDefault();
                     const input = e.currentTarget.elements.namedItem('secretVal') as HTMLInputElement | null;
-                    if (input?.value.trim()) {
-                      void onUpdateSecret(account, input.value.trim()).then(() => {
-                        input.value = '';
+                    const trimmed = input?.value.trim() ?? '';
+                    if (!trimmed) return;
+                    setSavingSecret((prev) => ({ ...prev, [account]: true }));
+                    setSecretMsg((prev) => ({ ...prev, [account]: '' }));
+                    void onUpdateSecret(account, trimmed)
+                      .then(() => {
+                        if (input) input.value = '';
+                        setSecretMsg((prev) => ({ ...prev, [account]: '✅ 已安全写入 macOS Keychain' }));
+                      })
+                      .catch((err) => {
+                        setSecretMsg((prev) => ({
+                          ...prev,
+                          [account]: `❌ 写入失败: ${err instanceof Error ? err.message : String(err)}`,
+                        }));
+                      })
+                      .finally(() => {
+                        setSavingSecret((prev) => ({ ...prev, [account]: false }));
                       });
-                    }
                   }}
                 >
                   <input
@@ -161,16 +221,34 @@ export function SchemaForm({
                     type="password"
                     autoComplete="off"
                     placeholder="输入新凭据写入 macOS Keychain（永不回显明文）"
-                    className="flex-1 rounded-md bg-slate-950 border border-slate-700 px-3 py-1 text-xs text-slate-100"
+                    className="flex-1 rounded-md bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-slate-100"
                   />
                   <button
                     type="submit"
-                    className="px-3 py-1 rounded-md bg-emerald-700 hover:bg-emerald-600 text-xs font-medium text-white"
+                    disabled={busy}
+                    className="px-3 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-xs font-medium text-white"
                   >
-                    更新密钥
+                    {busy ? '写入中...' : '写入 Keychain'}
                   </button>
                 </form>
               )}
+              {msg && <div className="mt-1.5 text-xs text-slate-300">{msg}</div>}
+            </div>
+          );
+        }
+
+        if (field.widget === 'multi-select') {
+          const list = Array.isArray(current) ? current.map((v) => String(v)) : [];
+          return (
+            <div key={field.path} className="p-3 rounded-lg border border-slate-800 bg-slate-900/60">
+              <label className="block text-sm font-medium text-slate-100 mb-1">{field.label}</label>
+              {field.description && (
+                <div className="text-xs text-slate-400 mb-1.5">{field.description}</div>
+              )}
+              <StringListInput
+                values={list}
+                onChange={(nextArr) => onChange(setByPath(value, field.path, nextArr))}
+              />
             </div>
           );
         }

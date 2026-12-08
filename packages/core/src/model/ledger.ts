@@ -14,6 +14,18 @@ interface ModelPricePer1M {
 }
 
 const DEFAULT_PRICES: Record<string, ModelPricePer1M> = {
+  // 2026 mainstream Gemini & OpenAI API tiers
+  'gemini-3.5-flash-lite': { input: 0.1, cachedInput: 0.025, output: 0.4 },
+  'gemini-3.8-flash': { input: 0.75, cachedInput: 0.075, output: 3.75 },
+  'gemini-4-neon': { input: 3.0, cachedInput: 0.3, output: 15.0 },
+  'gemini-4-carbon': { input: 4.0, cachedInput: 0.4, output: 20.0 },
+  'gpt-6-luna': { input: 0.1, cachedInput: 0.01, output: 0.5 },
+  'gpt-6.2-sol': { input: 2.0, cachedInput: 0.1, output: 10.0 },
+  'gpt-6.2-astra': { input: 8.0, cachedInput: 0.4, output: 40.0 },
+  'gpt-5-mini': { input: 0.25, cachedInput: 0.025, output: 2.0 },
+  'gpt-5': { input: 1.25, cachedInput: 0.13, output: 10.0 },
+  o3: { input: 2.0, cachedInput: 0.5, output: 8.0 },
+  // Legacy compatibility
   'gpt-4o': { input: 2.5, cachedInput: 1.25, output: 10.0 },
   'gpt-4o-mini': { input: 0.15, cachedInput: 0.075, output: 0.6 },
   'o3-mini': { input: 1.1, cachedInput: 0.55, output: 4.4 },

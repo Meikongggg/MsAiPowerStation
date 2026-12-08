@@ -215,9 +215,9 @@ export const ModelsConfigSchema = z
     tiers: z
       .object({
         L0: z.array(z.string()).default([]),
-        L1: z.array(z.string()).default(['gemini_api:gemini-2.5-flash', 'openai_api:gpt-4o-mini']),
-        L2: z.array(z.string()).default(['openai_api:gpt-4o', 'gemini_api:gemini-2.5-pro']),
-        L3: z.array(z.string()).default(['openai_api:o3-mini', 'gemini_api:gemini-2.5-pro']),
+        L1: z.array(z.string()).default(['gemini_api:gemini-3.5-flash-lite', 'openai_api:gpt-6-luna']),
+        L2: z.array(z.string()).default(['gemini_api:gemini-3.8-flash', 'openai_api:gpt-6.2-sol']),
+        L3: z.array(z.string()).default(['gemini_api:gemini-4-carbon', 'openai_api:o3']),
       })
       .default({}),
     budget: z

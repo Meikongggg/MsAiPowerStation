@@ -86,7 +86,7 @@ export class OpenAiApiProvider implements ModelProviderAdapter {
 
   constructor(options: OpenAiProviderOptions) {
     this.getApiKey = options.getApiKey;
-    this.defaultModel = options.defaultModel ?? 'gpt-4o';
+    this.defaultModel = options.defaultModel ?? 'gpt-6.2-sol';
     this.baseUrl = (options.baseUrl ?? 'https://api.openai.com/v1').replace(/\/$/, '');
     this.fetchFn = options.fetchFn ?? fetch;
   }

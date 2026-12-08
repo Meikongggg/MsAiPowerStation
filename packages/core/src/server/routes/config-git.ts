@@ -105,6 +105,9 @@ export function createConfigAndSecretsRoutes(deps: { kernel: PowerKernel }): {
         source: 'admin_ui',
         ...(ifMatch ? { expectedEtag: ifMatch } : {}),
       });
+      if (domain === 'dingtalk') {
+        await deps.kernel.reloadModule('channel-dingtalk', 'config_updated').catch(() => undefined);
+      }
       return c.json({
         ok: true,
         data: { domain, commitSha: res.commitSha, parsed: res.parsed },
@@ -145,6 +148,9 @@ export function createConfigAndSecretsRoutes(deps: { kernel: PowerKernel }): {
     }
 
     const meta = deps.kernel.ctx.keychain.set(account, body.value.trim());
+    if (account === 'dingtalk.client_secret') {
+      await deps.kernel.reloadModule('channel-dingtalk', 'secret_updated').catch(() => undefined);
+    }
     return c.json({ ok: true, data: meta, serverTimeMs: Date.now() });
   });
 
