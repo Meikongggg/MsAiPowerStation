@@ -6,7 +6,9 @@ import {
   type ModelTier,
   type QuotaSnapshot,
 } from '@powerstation/shared';
+import { StickyRoutingCache } from '../context/sticky-router.js';
 import type { KernelContext } from '../kernel/power-kernel.js';
+import { CliQuotaManager } from './cli-quota-manager.js';
 import { ModelLedgerService } from './ledger.js';
 
 interface RouteCandidate {
@@ -23,47 +25,78 @@ function parseCandidate(spec: string): RouteCandidate | null {
   return { channel, modelId };
 }
 
+function isFreeChannel(channel: ModelChannel): boolean {
+  return channel === 'codex_cli' || channel === 'gemini_cli' || channel === 'ollama_local';
+}
+
 /**
- * FR-MR-01 / T1.8 统一模型网关：
+ * FR-MR-01 / FR-MR-02 / FR-MR-06 统一模型网关：
  * - 经 ModuleRegistry 动态发现已启用的 ModelProviderAdapter（零直接 import 具体模型模块）
- * - 支持 models.yaml 热读取、单轮覆写 (@L3 / openai_api:gpt-4o)、横向 Fallback 与账本落库
+ * - 支持双 Pro CLI 订阅优先 + 429 冷却跳过 + Sticky Routing 缓存粘滞
+ * - 横向 Fallback 自动记录所有失败候选明细到 hub.log，全失败时汇总透出
+ * - 三层预算熔断：LIMIT_100 时阻断付费 L2/L3 API，仍放行 $0 双 Pro CLI 与 L1/L0
  */
 export class HubModelGateway implements ModelGateway {
   private readonly ctx: KernelContext;
   private readonly ledger: ModelLedgerService;
+  public readonly cliQuota: CliQuotaManager;
+  private readonly stickyCache = new StickyRoutingCache();
 
   constructor(ctx: KernelContext) {
     this.ctx = ctx;
     this.ledger = new ModelLedgerService(ctx.daos.ledger);
+    this.cliQuota = new CliQuotaManager(ctx.daos.cliQuota);
   }
 
   private resolveCandidates(request: ModelGatewayRequest): { tier: ModelTier; candidates: RouteCandidate[] } {
     const modelsCfg = this.ctx.configBus.getModelsConfig();
     const override = request.routingHint.overrideAlias?.trim();
 
+    let tier: ModelTier = request.routingHint.preferredTier ?? 'L2';
+    let candidates: RouteCandidate[];
+
     if (override) {
       if (override === 'L0' || override === 'L1' || override === 'L2' || override === 'L3') {
-        const specs = modelsCfg.tiers[override];
-        return {
-          tier: override,
-          candidates: specs.map(parseCandidate).filter((c): c is RouteCandidate => c !== null),
-        };
+        tier = override;
+        candidates = modelsCfg.tiers[override]
+          .map(parseCandidate)
+          .filter((c): c is RouteCandidate => c !== null);
+      } else {
+        const explicit = parseCandidate(override);
+        if (explicit) {
+          return { tier, candidates: [explicit] };
+        }
+        candidates = modelsCfg.tiers[tier]
+          .map(parseCandidate)
+          .filter((c): c is RouteCandidate => c !== null);
       }
-      const explicit = parseCandidate(override);
-      if (explicit) {
-        return {
-          tier: request.routingHint.preferredTier ?? 'L2',
-          candidates: [explicit],
-        };
+    } else {
+      candidates = modelsCfg.tiers[tier]
+        .map(parseCandidate)
+        .filter((c): c is RouteCandidate => c !== null);
+    }
+
+    // Sticky routing: promote pinned channel within cache window if present in tier candidates
+    const sticky = this.stickyCache.getSticky(request.routingHint.sessionId, tier);
+    if (sticky && candidates.length > 1) {
+      const idx = candidates.findIndex(
+        (c) => c.channel === sticky.channel && c.modelId === sticky.modelId,
+      );
+      if (idx > 0) {
+        const [pinned] = candidates.splice(idx, 1);
+        if (pinned) candidates.unshift(pinned);
       }
     }
 
-    const tier: ModelTier = request.routingHint.preferredTier ?? 'L2';
-    const specs = modelsCfg.tiers[tier];
-    return {
-      tier,
-      candidates: specs.map(parseCandidate).filter((c): c is RouteCandidate => c !== null),
-    };
+    // Append L0 Ollama fallback if configured and not already in list
+    if (tier !== 'L0' && modelsCfg.tiers.L0.length > 0) {
+      const l0Fallback = modelsCfg.tiers.L0.map(parseCandidate).filter(
+        (c): c is RouteCandidate => c !== null,
+      );
+      candidates.push(...l0Fallback);
+    }
+
+    return { tier, candidates };
   }
 
   async *stream(request: ModelGatewayRequest): AsyncIterable<CanonicalChunk> {
@@ -71,21 +104,50 @@ export class HubModelGateway implements ModelGateway {
     const summary = this.ledger.getTodaySummary(modelsCfg);
     const { tier, candidates } = this.resolveCandidates(request);
 
-    if (summary.budgetAlertLevel === 'LIMIT_100' && tier === 'L3') {
-      yield {
-        type: 'error',
-        code: 'MR_BUDGET_EXCEEDED',
-        message: `Daily API hard budget limit ($${modelsCfg.budget.daily_hard_limit_usd}) reached; L3 API blocked.`,
-        retryable: false,
-      };
-      return;
-    }
-
+    const failureTrail: string[] = [];
     let lastError: CanonicalChunk | null = null;
+    let prevFailedCli: 'codex_cli' | 'gemini_cli' | null = null;
 
     for (const candidate of candidates) {
       const adapter = this.ctx.registry.getModelProvider(candidate.channel);
       if (!adapter) continue;
+
+      // Skip CLI providers currently in 429 cooldown
+      if (
+        (candidate.channel === 'codex_cli' || candidate.channel === 'gemini_cli') &&
+        this.cliQuota.isCoolingDown(candidate.channel)
+      ) {
+        failureTrail.push(`${candidate.channel}:${candidate.modelId} [skipped: cooldown]`);
+        prevFailedCli = candidate.channel;
+        continue;
+      }
+
+      // Hard budget circuit breaker: block paid L3/L2 API calls when LIMIT_100 reached,
+      // while still allowing $0 subscription CLIs and L1/L0
+      if (
+        summary.budgetAlertLevel === 'LIMIT_100' &&
+        !isFreeChannel(candidate.channel) &&
+        (tier === 'L3' || tier === 'L2')
+      ) {
+        const msg = `Daily API hard budget limit ($${modelsCfg.budget.daily_hard_limit_usd}) reached; paid ${tier} API blocked.`;
+        failureTrail.push(`${candidate.channel}:${candidate.modelId} [${msg}]`);
+        lastError = {
+          type: 'error',
+          code: 'MR_BUDGET_EXCEEDED',
+          message: msg,
+          retryable: false,
+        };
+        continue;
+      }
+
+      if (prevFailedCli) {
+        this.cliQuota.recordFailover(
+          prevFailedCli,
+          `${candidate.channel}:${candidate.modelId}`,
+          `Horizontal failover on tier ${tier}`,
+        );
+        prevFailedCli = null;
+      }
 
       const startMs = Date.now();
       const delegatedReq: ModelGatewayRequest = {
@@ -97,7 +159,7 @@ export class HubModelGateway implements ModelGateway {
         },
       };
 
-      let hadRetryableError = false;
+      let hadFallbackError = false;
       let yieldedContent = false;
 
       for await (const chunk of adapter.stream(delegatedReq)) {
@@ -105,8 +167,20 @@ export class HubModelGateway implements ModelGateway {
           const canFallback =
             !yieldedContent && (chunk.retryable || chunk.code === 'CFG_KEYCHAIN_UNAVAILABLE');
           if (canFallback) {
-            hadRetryableError = true;
+            hadFallbackError = true;
             lastError = chunk;
+            failureTrail.push(`${candidate.channel}:${candidate.modelId} -> ${chunk.message}`);
+            this.ctx.logger.warn('model-gateway', 'Candidate failed; trying horizontal fallback', {
+              tier,
+              channel: candidate.channel,
+              model: candidate.modelId,
+              code: chunk.code,
+              error: chunk.message,
+            });
+            if (candidate.channel === 'codex_cli' || candidate.channel === 'gemini_cli') {
+              prevFailedCli = candidate.channel;
+            }
+            this.stickyCache.invalidate(request.routingHint.sessionId);
             this.ledger.recordUsage({
               runId: request.routingHint.runId,
               sessionId: request.routingHint.sessionId,
@@ -144,6 +218,7 @@ export class HubModelGateway implements ModelGateway {
             latencyMs: Date.now() - startMs,
             status: 'OK',
           });
+          this.stickyCache.pin(request.routingHint.sessionId, candidate.channel, candidate.modelId, tier);
           yield {
             type: 'usage',
             usage: { ...chunk.usage, estimatedCostUsd: costUsd },
@@ -154,7 +229,15 @@ export class HubModelGateway implements ModelGateway {
         yield chunk;
       }
 
-      if (!hadRetryableError) return;
+      if (!hadFallbackError) return;
+    }
+
+    if (failureTrail.length > 1 && lastError?.type === 'error') {
+      yield {
+        ...lastError,
+        message: `All ${failureTrail.length} candidates failed:\n- ${failureTrail.join('\n- ')}`,
+      };
+      return;
     }
 
     yield (
@@ -170,11 +253,27 @@ export class HubModelGateway implements ModelGateway {
   async getQuotaSnapshot(): Promise<QuotaSnapshot> {
     const modelsCfg = this.ctx.configBus.getModelsConfig();
     const summary = this.ledger.getTodaySummary(modelsCfg);
+
+    const hasCodex = Boolean(this.ctx.registry.getModelProvider('codex_cli'));
+    const hasGeminiCli = Boolean(this.ctx.registry.getModelProvider('gemini_cli'));
+    const codexView = this.cliQuota.getProviderView('codex_cli');
+    const geminiView = this.cliQuota.getProviderView('gemini_cli');
+    const codexWeekly = this.ctx.daos.cliQuota.getSnapshot('codex_cli', 'weekly');
+
     return {
       capturedAtMs: Date.now(),
       cli: {
-        codex: { status: 'NOT_FOUND', usedIn5hWindow: 0, usedInWeek: 0, cooldownUntilMs: null },
-        gemini: { status: 'NOT_FOUND', usedToday: 0, cooldownUntilMs: null },
+        codex: {
+          status: !hasCodex ? 'NOT_FOUND' : codexView.coolingDown ? 'COOLDOWN' : 'READY',
+          usedIn5hWindow: codexView.usedRequests,
+          usedInWeek: codexWeekly?.used_requests ?? codexView.usedRequests,
+          cooldownUntilMs: codexView.cooldownUntilMs,
+        },
+        gemini: {
+          status: !hasGeminiCli ? 'NOT_FOUND' : geminiView.coolingDown ? 'COOLDOWN' : 'READY',
+          usedToday: geminiView.usedRequests,
+          cooldownUntilMs: geminiView.cooldownUntilMs,
+        },
       },
       api: {
         todayCostUsd: summary.todayCostUsd,
