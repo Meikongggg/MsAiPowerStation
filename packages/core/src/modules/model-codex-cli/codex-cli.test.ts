@@ -107,4 +107,18 @@ describe('T2.2 model-codex-cli adapter & silence watchdog', () => {
 
     expect(res.timedOut).toBe('silence');
   });
+
+  it('does not misclassify exitCode=0 stdout mentioning 429/quota as rateLimited', async () => {
+    const res = await runCodexCliProcess({
+      bin: process.execPath,
+      extraArgs: ['-e', 'console.log("Architecture supports 429 rate limit and quota fallback")'],
+      prompt: 'ignored',
+      silenceTimeoutMs: 2000,
+      totalTimeoutMs: 5000,
+    });
+
+    expect(res.exitCode).toBe(0);
+    expect(res.rateLimited).toBe(false);
+    expect(res.stdout).toContain('429 rate limit');
+  });
 });

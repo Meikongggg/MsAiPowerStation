@@ -74,7 +74,8 @@ export function runCodexCliProcess(options: CodexRunOptions): Promise<CodexRunRe
         '--skip-git-repo-check',
         '-c',
         'mcp_servers={}',
-        ...(options.disableNestedSandbox ? ['--sandbox', 'danger-full-access'] : []),
+        '--sandbox',
+        options.disableNestedSandbox ? 'danger-full-access' : 'read-only',
         ...(options.model && options.model !== 'auto' ? ['-m', options.model] : []),
         options.prompt,
       ];
@@ -173,7 +174,7 @@ export function runCodexCliProcess(options: CodexRunOptions): Promise<CodexRunRe
         stderr,
         timedOut,
         aborted,
-        rateLimited: isRateLimitOutput(combined),
+        rateLimited: code !== 0 && isRateLimitOutput(combined),
       });
     });
   });

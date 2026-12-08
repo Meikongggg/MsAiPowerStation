@@ -170,7 +170,7 @@ export function runGeminiCliProcess(options: GeminiCliRunOptions): Promise<Gemin
         stderr,
         timedOut,
         aborted,
-        rateLimited: isGeminiRateLimitOutput(combined),
+        rateLimited: code !== 0 && isGeminiRateLimitOutput(combined),
       });
     });
   });

@@ -8,6 +8,7 @@ interface LogLine {
   trace_id: string;
   module_id: string;
   msg: string;
+  data?: Record<string, unknown>;
 }
 
 export function LiveLogTail() {
@@ -119,7 +120,12 @@ export function LiveLogTail() {
                 {l.level}
               </span>
               <span className="text-sky-400 shrink-0">[{l.module_id}]</span>
-              <span className="text-slate-200 break-all">{l.msg}</span>
+              <span className="text-slate-200 break-all">
+                {l.msg}
+                {l.data && Object.keys(l.data).length > 0 && (
+                  <span className="text-slate-400 ml-2">{JSON.stringify(l.data)}</span>
+                )}
+              </span>
             </div>
           ))
         )}
