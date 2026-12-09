@@ -1,5 +1,15 @@
 import type { DashboardIntent, QuotaSnapshot } from '@powerstation/shared';
 
+function formatWindow(window: { usedPct: number; remainingPct: number; resetAtMs: number | null; observedAtMs: number } | null | undefined): string {
+  if (!window) return '暂不可用（平台未提供或探测失败）';
+  const pct = (n: number) => `${Number(n.toFixed(1))}%`;
+  const time = (ms: number) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(ms);
+  const reset = window.resetAtMs
+    ? ` · 重置：${time(window.resetAtMs)}`
+    : '';
+  return `已用 ${pct(window.usedPct)} · 剩余 ${pct(window.remainingPct)}${reset} · 采集：${time(window.observedAtMs)}`;
+}
+
 function formatCooldown(cooldownUntilMs: number | null, nowMs = Date.now()): string {
   if (!cooldownUntilMs || cooldownUntilMs <= nowMs) return '正常';
   const remainMin = Math.max(1, Math.ceil((cooldownUntilMs - nowMs) / 60_000));
@@ -38,7 +48,12 @@ export function buildCostDashboardIntent(
   const bodyMarkdown = [
     '### 双 Pro 订阅池（$0 额外边际费）',
     `- **Codex CLI (ChatGPT Pro)**：${codexStatus}`,
+    `  - 5 小时：${formatWindow(snapshot.cli.codex.windows?.fiveHour)}`,
+    `  - 周额度：${formatWindow(snapshot.cli.codex.windows?.weekly)}`,
     `- **Gemini CLI (Google AI Pro)**：${geminiStatus}`,
+    `  - 5 小时：${formatWindow(snapshot.cli.gemini.windows?.fiveHour)}`,
+    `  - 周额度：${formatWindow(snapshot.cli.gemini.windows?.weekly)}`,
+    '- **数据说明**：百分比仅展示 10 分钟内的真实快照；调用次数是本机辅助计数。',
     '',
     `### 原厂按量 API 账单（${period === 'week' ? '近 7 日' : '今日'}）`,
     `- **累计消费**：\`$${snapshot.api.todayCostUsd.toFixed(4)}\` / 软上限 \`$${snapshot.api.dailySoftLimitUsd.toFixed(2)}\` / 硬上限 \`$${snapshot.api.dailyHardLimitUsd.toFixed(2)}\``,
@@ -53,8 +68,10 @@ export function buildCostDashboardIntent(
       title: `💰 模型额度与成本总览 (${period === 'week' ? '本周' : '今日'})`,
       bodyMarkdown,
       metrics: [
-        { label: 'Codex 5h', value: `${snapshot.cli.codex.usedIn5hWindow} 次` },
-        { label: 'Gemini 今日', value: `${snapshot.cli.gemini.usedToday} 次` },
+        { label: 'Codex 5h 剩余', value: snapshot.cli.codex.windows?.fiveHour ? `${Number(snapshot.cli.codex.windows.fiveHour.remainingPct.toFixed(1))}%` : '暂不可用' },
+        { label: 'Codex 周剩余', value: snapshot.cli.codex.windows?.weekly ? `${Number(snapshot.cli.codex.windows.weekly.remainingPct.toFixed(1))}%` : '暂不可用' },
+        { label: 'Gemini 5h 剩余', value: snapshot.cli.gemini.windows?.fiveHour ? `${Number(snapshot.cli.gemini.windows.fiveHour.remainingPct.toFixed(1))}%` : '暂不可用' },
+        { label: 'Gemini 周剩余', value: snapshot.cli.gemini.windows?.weekly ? `${Number(snapshot.cli.gemini.windows.weekly.remainingPct.toFixed(1))}%` : '暂不可用' },
         { label: 'API 消费', value: `$${snapshot.api.todayCostUsd.toFixed(4)}` },
         { label: 'Cache 节省', value: `$${snapshot.api.cacheSavedTodayUsd.toFixed(4)}` },
       ],

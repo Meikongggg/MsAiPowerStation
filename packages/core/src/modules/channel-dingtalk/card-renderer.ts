@@ -282,7 +282,13 @@ export class DingTalkCardRenderer {
     const outTrackId = `dash:${intent.viewMode.toLowerCase()}:${Date.now()}`;
     const tplId = this.config.templates.dashboard_card.trim();
     if (!tplId || (space.spaceType === 'IM_ROBOT' && this.fallback.isInCooldown())) {
-      const text = `### ${intent.viewMode === 'COST' ? '💰 额度与账单' : '📋 任务总览'}\n\n\`\`\`json\n${JSON.stringify(intent.payload, null, 2)}\n\`\`\``;
+      const title = typeof intent.payload.title === 'string'
+        ? intent.payload.title
+        : intent.viewMode === 'COST' ? '💰 额度与账单' : '📋 任务总览';
+      const body = typeof intent.payload.bodyMarkdown === 'string'
+        ? intent.payload.bodyMarkdown
+        : '';
+      const text = `### ${title}${body ? `\n\n${body}` : ''}`;
       await this.client.sendRobotMarkdown({
         spaceType: space.spaceType,
         spaceId: space.spaceId,

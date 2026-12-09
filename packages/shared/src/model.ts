@@ -83,12 +83,20 @@ export const QuotaSnapshotSchema = z.object({
       usedInWeek: z.number().int().nonnegative(),
       cooldownUntilMs: z.number().int().nullable(),
       lastStatusSummary: z.string().optional(),
+      windows: z.object({
+        fiveHour: z.object({ usedPct: z.number(), remainingPct: z.number(), resetAtMs: z.number().nullable(), observedAtMs: z.number() }).nullable(),
+        weekly: z.object({ usedPct: z.number(), remainingPct: z.number(), resetAtMs: z.number().nullable(), observedAtMs: z.number() }).nullable(),
+      }).optional(),
     }),
     gemini: z.object({
       status: z.enum(['READY', 'COOLDOWN', 'UNAUTH', 'NOT_FOUND']),
       usedToday: z.number().int().nonnegative(),
       cooldownUntilMs: z.number().int().nullable(),
       lastStatusSummary: z.string().optional(),
+      windows: z.object({
+        fiveHour: z.object({ usedPct: z.number(), remainingPct: z.number(), resetAtMs: z.number().nullable(), observedAtMs: z.number() }).nullable(),
+        weekly: z.object({ usedPct: z.number(), remainingPct: z.number(), resetAtMs: z.number().nullable(), observedAtMs: z.number() }).nullable(),
+      }).optional(),
     }),
   }),
   api: z.object({

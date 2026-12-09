@@ -61,8 +61,10 @@ export class CliQuotaDao {
     lastProbeAtMs?: number;
     rawStatusText?: string | null;
   }): void {
-    const now = params.lastProbeAtMs ?? Date.now();
     const existing = this.getSnapshot(params.provider, params.windowType);
+    const probeAt = params.quotaPct !== undefined
+      ? (params.lastProbeAtMs ?? Date.now())
+      : (existing?.last_probe_at_ms ?? 0);
 
     this.db
       .prepare(
@@ -91,7 +93,7 @@ export class CliQuotaDao {
         params.cooldownUntilMs !== undefined
           ? params.cooldownUntilMs
           : (existing?.cooldown_until_ms ?? null),
-        now,
+        probeAt,
         params.rawStatusText !== undefined ? params.rawStatusText : (existing?.raw_status_text ?? null),
       );
   }

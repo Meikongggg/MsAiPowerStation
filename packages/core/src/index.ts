@@ -5,6 +5,7 @@ import { AgentLoop, TaskManager } from './agent/index.js';
 import { openHubDatabase, runMigrations, type SqliteDb } from './db/index.js';
 import { PowerKernel } from './kernel/index.js';
 import { HubModelGateway } from './model/gateway.js';
+import { LocalQuotaProbe } from './model/quota-probe.js';
 import { parseInlineTierOverride } from './model/router.js';
 import {
   buildCostDashboardIntent,
@@ -160,7 +161,10 @@ export async function bootstrapPowerStation(
     }
   });
 
-  const modelGateway = new HubModelGateway(kernel.ctx);
+  const modelGateway = new HubModelGateway(
+    kernel.ctx,
+    options.startHttpServers === false ? undefined : new LocalQuotaProbe(),
+  );
   const agentLoop = new AgentLoop({
     ctx: kernel.ctx,
     modelGateway,

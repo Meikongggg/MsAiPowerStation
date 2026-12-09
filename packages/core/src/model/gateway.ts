@@ -10,6 +10,7 @@ import { StickyRoutingCache } from '../context/sticky-router.js';
 import type { KernelContext } from '../kernel/power-kernel.js';
 import { CliQuotaManager } from './cli-quota-manager.js';
 import { ModelLedgerService } from './ledger.js';
+import type { QuotaProbe, ProviderQuotaReadings, QuotaWindowReading } from './quota-probe.js';
 
 interface RouteCandidate {
   channel: ModelChannel;
@@ -41,8 +42,10 @@ export class HubModelGateway implements ModelGateway {
   private readonly ledger: ModelLedgerService;
   public readonly cliQuota: CliQuotaManager;
   private readonly stickyCache = new StickyRoutingCache();
+  private lastQuotaRefreshAtMs = 0;
+  private quotaRefresh: Promise<void> | null = null;
 
-  constructor(ctx: KernelContext) {
+  constructor(ctx: KernelContext, private readonly quotaProbe?: QuotaProbe) {
     this.ctx = ctx;
     this.ledger = new ModelLedgerService(ctx.daos.ledger);
     this.cliQuota = new CliQuotaManager(ctx.daos.cliQuota);
@@ -260,6 +263,16 @@ export class HubModelGateway implements ModelGateway {
   }
 
   async getQuotaSnapshot(): Promise<QuotaSnapshot> {
+    if (this.quotaProbe && Date.now() - this.lastQuotaRefreshAtMs > 5 * 60_000) {
+      this.quotaRefresh ??= Promise.allSettled([
+        this.quotaProbe.readCodex(), this.quotaProbe.readAgy(),
+      ]).then(([codex, agy]) => {
+        if (codex.status === 'fulfilled') this.saveQuotaReadings('codex_cli', codex.value);
+        if (agy.status === 'fulfilled') this.saveQuotaReadings('gemini_cli', agy.value);
+        this.lastQuotaRefreshAtMs = Date.now();
+      }).finally(() => { this.quotaRefresh = null; });
+      await this.quotaRefresh;
+    }
     const modelsCfg = this.ctx.configBus.getModelsConfig();
     const summary = this.ledger.getTodaySummary(modelsCfg);
 
@@ -277,11 +290,13 @@ export class HubModelGateway implements ModelGateway {
           usedIn5hWindow: codexView.usedRequests,
           usedInWeek: codexWeekly?.used_requests ?? codexView.usedRequests,
           cooldownUntilMs: codexView.cooldownUntilMs,
+          windows: this.getQuotaWindows('codex_cli'),
         },
         gemini: {
           status: !hasGeminiCli ? 'NOT_FOUND' : geminiView.coolingDown ? 'COOLDOWN' : 'READY',
           usedToday: geminiView.usedRequests,
           cooldownUntilMs: geminiView.cooldownUntilMs,
+          windows: this.getQuotaWindows('gemini_cli'),
         },
       },
       api: {
@@ -293,5 +308,28 @@ export class HubModelGateway implements ModelGateway {
         byChannel: {},
       },
     };
+  }
+
+  private saveQuotaReadings(provider: 'codex_cli' | 'gemini_cli', readings: ProviderQuotaReadings): void {
+    for (const [key, windowType] of [['fiveHour', '5h_rolling'], ['weekly', 'weekly']] as const) {
+      const reading = readings[key];
+      if (!reading) continue;
+      this.ctx.daos.cliQuota.upsertSnapshot({ provider, windowType,
+        quotaPct: reading.usedPct, windowResetAtMs: reading.resetAtMs,
+        lastProbeAtMs: reading.observedAtMs,
+        rawStatusText: provider === 'codex_cli' ? 'source:codex_app_server' : 'source:agy_usage',
+      });
+    }
+  }
+
+  private getQuotaWindows(provider: 'codex_cli' | 'gemini_cli'): ProviderQuotaReadings {
+    const read = (windowType: '5h_rolling' | 'weekly'): QuotaWindowReading | null => {
+      const row = this.ctx.daos.cliQuota.getSnapshot(provider, windowType);
+      if (!row || row.quota_pct === null || row.last_probe_at_ms <= 0 || Date.now() - row.last_probe_at_ms > 10 * 60_000 ||
+        row.raw_status_text !== (provider === 'codex_cli' ? 'source:codex_app_server' : 'source:agy_usage')) return null;
+      return { usedPct: row.quota_pct, remainingPct: 100 - row.quota_pct,
+        resetAtMs: row.window_reset_at_ms, observedAtMs: row.last_probe_at_ms };
+    };
+    return { fiveHour: read('5h_rolling'), weekly: read('weekly') };
   }
 }

@@ -47,6 +47,27 @@ describe('T1.8 OpenAI/Gemini ModelProviderAdapters & ModelGateway', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  it('persists authoritative window percentages and hides stale readings', async () => {
+    const kernel = new PowerKernel({ paths, db, keychain: new KeychainStore(new InMemoryKeychainBackend()), logger });
+    await kernel.boot({ skipCrashCheck: true });
+    try {
+      const now = Date.now();
+      const gateway = new HubModelGateway(kernel.ctx, {
+        async readCodex() { return {
+          fiveHour: { usedPct: 20, remainingPct: 80, resetAtMs: now + 3600000, observedAtMs: now },
+          weekly: { usedPct: 55, remainingPct: 45, resetAtMs: null, observedAtMs: now },
+        }; },
+        async readAgy() { return { fiveHour: null, weekly: null }; },
+      });
+      const snapshot = await gateway.getQuotaSnapshot();
+      expect(snapshot.cli.codex.windows?.fiveHour?.remainingPct).toBe(80);
+      expect(snapshot.cli.codex.windows?.weekly?.usedPct).toBe(55);
+      expect(db.prepare("SELECT quota_pct FROM cli_quota_snapshots WHERE provider='codex_cli' AND window_type='weekly'").get()).toMatchObject({ quota_pct: 55 });
+      kernel.ctx.daos.cliQuota.upsertSnapshot({ provider: 'codex_cli', windowType: 'weekly', quotaPct: 55, lastProbeAtMs: now - 11 * 60_000 });
+      expect((await gateway.getQuotaSnapshot()).cli.codex.windows?.weekly).toBeNull();
+    } finally { await kernel.shutdown(); }
+  });
+
   it('streams OpenAI text + tool calls + usage and records ledger cost', async () => {
     const kc = new KeychainStore(new InMemoryKeychainBackend());
     kc.set('openai.api_key', 'sk-proj-test1234567890abcdef');

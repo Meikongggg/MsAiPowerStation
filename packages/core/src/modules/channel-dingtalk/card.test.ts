@@ -184,4 +184,23 @@ describe('T1.6 DingTalk OpenAPI, serial queue, stream batching & Markdown fallba
     });
     expect(parseFallbackApprovalReply('随便聊聊')).toBeNull();
   });
+
+  it('sends readable /cost Markdown when the dashboard card template is absent', async () => {
+    const { fetchFn, calls } = createMockFetch();
+    const client = new DingTalkOpenApiClient({ appKey: 'ak', appSecret: 'as', robotCode: 'rc', fetchFn });
+    const renderer = new DingTalkCardRenderer({ client, config: DingTalkConfigSchema.parse({}) });
+    const result = await renderer.renderDashboard(
+      { spaceType: 'IM_ROBOT', spaceId: 'staff_1' },
+      {
+        viewMode: 'COST', period: 'today',
+        payload: { title: '模型额度与成本总览', bodyMarkdown: 'Codex CLI：就绪\nAPI 消费：$0.0000' },
+      },
+    );
+    expect(result.degraded).toBe(true);
+    const sent = calls.find((c) => c.url.endsWith('/v1.0/robot/oToMessages/batchSend'));
+    const msg = JSON.parse(String(sent?.body['msgParam'])) as { text: string };
+    expect(msg.text).toContain('Codex CLI：就绪');
+    expect(msg.text).toContain('API 消费：$0.0000');
+    expect(msg.text).not.toContain('```json');
+  });
 });

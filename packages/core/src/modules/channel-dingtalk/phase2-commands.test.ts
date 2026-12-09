@@ -39,6 +39,17 @@ describe('T2.11 DingTalk /cost dashboard formatter & /model slash commands', () 
     expect(body).toContain('今日: 8 次');
     expect(body).toContain('$0.4250');
     expect(body).toContain('$0.1800');
+    expect(body).toContain('5 小时：暂不可用');
+    expect(body).toContain('周额度：暂不可用');
+    const withWindows = buildCostDashboardIntent({
+      ...snap,
+      cli: { ...snap.cli, codex: { ...snap.cli.codex, windows: {
+        fiveHour: { usedPct: 30, remainingPct: 70, resetAtMs: null, observedAtMs: now },
+        weekly: { usedPct: 62.5, remainingPct: 37.5, resetAtMs: null, observedAtMs: now },
+      } } },
+    }, 'today', now);
+    expect(String(withWindows.payload['bodyMarkdown'])).toContain('已用 30% · 剩余 70%');
+    expect(String(withWindows.payload['bodyMarkdown'])).toContain('已用 62.5% · 剩余 37.5%');
   });
 
   it('parses /cost and /model slash commands accurately', () => {
