@@ -12,7 +12,9 @@
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",
     "test": "vitest run",
-    "dev": "pnpm --filter @powerstation/core dev"
+    "dev": "pnpm --parallel --filter @powerstation/shared --filter @powerstation/core --filter @powerstation/web run dev",
+    "dev:core": "pnpm --filter @powerstation/core dev",
+    "dev:web": "pnpm --filter @powerstation/web dev"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",

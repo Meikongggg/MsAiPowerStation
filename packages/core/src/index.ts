@@ -344,8 +344,8 @@ export async function bootstrapPowerStation(
     });
     closeAdminHttp = adminSrv.close;
     closeWebhookHttp = webhookSrv.close;
-    bootstrapUrl = `http://127.0.0.1:${hubCfg.runtime.admin_port}/auth/bootstrap?token=${adminSrv.auth.bootstrapToken}`;
-    logger.info('server', `Admin Console listening on http://127.0.0.1:${hubCfg.runtime.admin_port}`);
+    bootstrapUrl = `http://127.0.0.1:${hubCfg.runtime.admin_port}`;
+    logger.info('server', `Admin Console listening on ${bootstrapUrl}`);
   }
 
   const shutdown = async (reason = 'shutdown') => {
@@ -383,11 +383,12 @@ const isMainEntry =
 if (isMainEntry) {
   bootstrapPowerStation()
     .then((station) => {
-      console.log('\n⚡ MsAiPowerStation started');
+      console.log('\n⚡ MsAiPowerStation 已启动');
       if (station.bootstrapUrl) {
-        console.log(`   Admin Console (one-time login): ${station.bootstrapUrl}`);
+        console.log(`   控制台地址（本机免鉴权直进）: ${station.bootstrapUrl}`);
+        console.log('   开发热更新前端 (pnpm dev)   : http://127.0.0.1:5173');
       }
-      console.log(`   Log file: ${station.logFilePath}\n`);
+      console.log(`   运行日志路径                : ${station.logFilePath}\n`);
       const handleSignal = (sig: string) => {
         void station.shutdown(sig).finally(() => process.exit(0));
       };

@@ -11,11 +11,19 @@ const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export class AdminAuthManager {
   public readonly bootstrapToken: string;
+  public readonly requireSessionAuth: boolean;
   private readonly sessions = new Map<string, number>(); // cookieVal -> expiresAtMs
   private readonly adminPort: number;
+  private readonly devPort: number;
 
-  constructor(consoleTokenPath: string, adminPort = 4789) {
+  constructor(
+    consoleTokenPath: string,
+    adminPort = 4789,
+    options: { requireSessionAuth?: boolean; devPort?: number } = {},
+  ) {
     this.adminPort = adminPort;
+    this.devPort = options.devPort ?? 5173;
+    this.requireSessionAuth = options.requireSessionAuth ?? false;
     this.bootstrapToken = crypto.randomBytes(32).toString('hex');
     fs.mkdirSync(path.dirname(consoleTokenPath), { recursive: true, mode: 0o700 });
     atomicWriteFile(consoleTokenPath, this.bootstrapToken + '\n', { mode: 0o600 });
@@ -44,6 +52,8 @@ export class AdminAuthManager {
     const allowed = new Set([
       `127.0.0.1:${this.adminPort}`,
       `localhost:${this.adminPort}`,
+      `127.0.0.1:${this.devPort}`,
+      `localhost:${this.devPort}`,
       '127.0.0.1',
       'localhost',
     ]);
@@ -56,6 +66,8 @@ export class AdminAuthManager {
     return (
       normalized === `http://127.0.0.1:${this.adminPort}` ||
       normalized === `http://localhost:${this.adminPort}` ||
+      normalized === `http://127.0.0.1:${this.devPort}` ||
+      normalized === `http://localhost:${this.devPort}` ||
       normalized === 'http://127.0.0.1' ||
       normalized === 'http://localhost'
     );
@@ -96,8 +108,8 @@ export function createAdminSecurityMiddleware(auth: AdminAuthManager): Middlewar
       }
     }
 
-    // 4. Require session cookie or Bearer bootstrap token for /api/admin/v1/*
-    if (c.req.path.startsWith('/api/admin/v1/')) {
+    // 4. Optional session cookie / Bearer auth when strict mode is enabled
+    if (auth.requireSessionAuth && c.req.path.startsWith('/api/admin/v1/')) {
       const cookieSid = getCookie(c, 'hub_session');
       const authHeader = c.req.header('authorization');
       const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;

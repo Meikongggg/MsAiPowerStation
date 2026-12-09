@@ -271,17 +271,21 @@ export function Integrations() {
   return (
     <div className="space-y-6">
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-slate-200">
-          已发现 PowerModule 模块治理（单模块平滑热重启与一键诊断）
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-100">功能模块治理</h2>
+            <p className="text-xs text-slate-400 mt-0.5">单模块启停、平滑热重载与一键连通性诊断</p>
+          </div>
+          <span className="text-xs text-slate-400">共 {modules.length} 个模块</span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {modules.map((m) => (
             <ModuleToggleCard key={m.manifest.id} mod={m} onChanged={() => void loadAll()} />
           ))}
         </div>
       </section>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 space-y-4">
+      <section className="surface-card rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {DOMAIN_TABS.map((tab) => (
@@ -329,15 +333,15 @@ export function Integrations() {
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 flex items-center gap-1"
+              className="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-xs text-slate-200 flex items-center gap-1.5 transition-colors"
             >
               <History className="w-3.5 h-3.5" />
-              Git 快照与回滚
+              历史快照与回滚
             </button>
             <button
               type="button"
               onClick={() => void handleSaveRaw()}
-              className="px-3 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-600 text-xs font-medium text-white flex items-center gap-1"
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white flex items-center gap-1.5 shadow-sm shadow-emerald-950/60 transition-colors"
             >
               <Save className="w-3.5 h-3.5" />
               保存并热生效

@@ -18,6 +18,12 @@ export interface ApprovalPanelProps {
   onDecided: () => void;
 }
 
+const RISK_LEVEL_LABEL: Record<ApprovalItem['risk_level'], string> = {
+  MEDIUM: '中风险',
+  HIGH: '高风险',
+  CRITICAL: '极高风险',
+};
+
 export function ApprovalPanel({ approvals, onDecided }: ApprovalPanelProps) {
   const [instructions, setInstructions] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -54,7 +60,7 @@ export function ApprovalPanel({ approvals, onDecided }: ApprovalPanelProps) {
   };
 
   return (
-    <section className="rounded-xl border border-red-800/80 bg-red-950/30 p-4 space-y-3">
+    <section className="rounded-2xl border border-red-500/35 bg-red-950/25 backdrop-blur-md p-4 space-y-3 shadow-lg shadow-red-950/20">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 text-red-200 font-semibold text-sm">
           <ShieldAlert className="w-4 h-4 text-red-400" />
@@ -79,8 +85,8 @@ export function ApprovalPanel({ approvals, onDecided }: ApprovalPanelProps) {
             >
               <div className="flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded bg-red-900/80 text-red-200 font-mono">
-                    Tier 1 · {item.risk_level}
+                  <span className="px-2 py-0.5 rounded-md bg-red-900/70 border border-red-500/30 text-red-200 text-[11px] font-medium">
+                    一级审批 · {RISK_LEVEL_LABEL[item.risk_level]}
                   </span>
                   <span className="font-mono text-slate-300">{item.tool_name}</span>
                   <span className="text-slate-500">({item.session_id})</span>

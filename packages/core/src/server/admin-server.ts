@@ -23,6 +23,7 @@ export interface AdminServerDeps {
   approvalService: ApprovalService;
   adminPort?: number;
   webDistDir?: string;
+  requireSessionAuth?: boolean;
 }
 
 const MIME_MAP: Record<string, string> = {
@@ -41,7 +42,9 @@ export function createAdminApp(deps: AdminServerDeps): {
   sseBroker: SseBroker;
 } {
   const adminPort = deps.adminPort ?? 4789;
-  const auth = new AdminAuthManager(deps.kernel.ctx.paths.consoleTokenPath, adminPort);
+  const auth = new AdminAuthManager(deps.kernel.ctx.paths.consoleTokenPath, adminPort, {
+    ...(deps.requireSessionAuth !== undefined ? { requireSessionAuth: deps.requireSessionAuth } : {}),
+  });
   const sseBroker = new SseBroker();
   sseBroker.attachEventBus(deps.kernel.ctx.eventBus);
 

@@ -50,41 +50,41 @@ export function LiveLogTail() {
   };
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/50 overflow-hidden">
-      <div className="px-4 py-2 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="font-semibold text-slate-200">Live Tail 脱敏实时日志</span>
+    <div className="surface-card rounded-2xl overflow-hidden">
+      <div className="px-4 py-2.5 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-900/40">
+        <span className="font-semibold text-slate-200">实时脱敏日志流</span>
         <div className="flex items-center gap-2">
           <input
             type="text"
             value={moduleFilter}
             onChange={(e) => setModuleFilter(e.target.value)}
-            placeholder="按 module_id 筛选"
-            className="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-xs text-slate-200 w-36"
+            placeholder="按模块名称筛选"
+            className="rounded-lg bg-slate-950/90 border border-slate-700/80 px-2.5 py-1 text-xs text-slate-200 w-36 focus:outline-none focus:border-emerald-500/60"
           />
           <select
             value={levelFilter}
             onChange={(e) => setLevelFilter(e.target.value)}
-            className="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-xs text-slate-200"
+            className="rounded-lg bg-slate-950/90 border border-slate-700/80 px-2 py-1 text-xs text-slate-200"
           >
             <option value="">全部级别</option>
-            <option value="debug">debug</option>
-            <option value="info">info</option>
-            <option value="warn">warn</option>
-            <option value="error">error</option>
+            <option value="debug">调试 (debug)</option>
+            <option value="info">信息 (info)</option>
+            <option value="warn">警告 (warn)</option>
+            <option value="error">错误 (error)</option>
           </select>
           <button
             type="button"
             onClick={() => void enableDebug()}
-            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 flex items-center gap-1"
-            title="开启 15 分钟限时 Debug"
+            className="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-amber-300 flex items-center gap-1 transition-colors"
+            title="为指定模块开启 15 分钟调试日志"
           >
             <Bug className="w-3 h-3" />
-            限时 Debug
+            15 分钟调试模式
           </button>
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
-            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1"
+            className="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 flex items-center gap-1 transition-colors"
           >
             {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
             {paused ? '恢复' : '暂停'}
@@ -92,7 +92,8 @@ export function LiveLogTail() {
           <button
             type="button"
             onClick={() => setLines([])}
-            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-400"
+            title="清空当前日志视图"
+            className="px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-400 hover:text-slate-200 transition-colors"
           >
             <Trash2 className="w-3 h-3" />
           </button>

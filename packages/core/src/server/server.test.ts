@@ -80,7 +80,12 @@ describe('T1.11 Dual-port Admin & Webhook HTTP/SSE Server', () => {
       redactor,
     });
     const taskManager = new TaskManager({ ctx: kernel.ctx, agentLoop: loop, approvalService, auditLog: audit });
-    const { app, auth, sseBroker } = createAdminApp({ kernel, taskManager, approvalService });
+    const { app, auth, sseBroker } = createAdminApp({
+      kernel,
+      taskManager,
+      approvalService,
+      requireSessionAuth: true,
+    });
 
     // 1. Proxy header CF-Connecting-IP -> 403
     const proxyRes = await app.request('http://127.0.0.1:4789/api/admin/v1/system/health', {

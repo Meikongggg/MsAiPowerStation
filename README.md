@@ -12,10 +12,10 @@
 - **多渠道与流式交互**：首批内置 `channel-dingtalk`（Stream 长连接保活、P1→P4 四级防串台路由、单卡串行发送队列、450ms 流式合帧、零模板/权限失败自动降级 Markdown + 10 分钟冷却自愈）。
 - **多模型网关与成本账本**：内置 `model-openai-api` 与 `model-gemini-api` 原厂流式适配器，支持 429 自动横向 Fallback、Prompt Cache 命中统计与 80%/100% 每日预算警戒（后续阶段扩展双 Pro CLI 订阅池与本地 Ollama L0）。
 - **纵深安全边界（S1-A）**：
-  - 物理双端口隔离：`127.0.0.1:4789` 仅限本地 Web 后台（校验 `Host`/`Origin`/`X-Hub-CSRF`、拦截公网代理头、一次性 `console.token` 换 `HttpOnly; SameSite=Strict` Cookie）；`127.0.0.1:4790` 仅留作公网回调隔离口。
+  - 物理双端口隔离：`127.0.0.1:4789` 仅限本地 Web 后台（默认本地免密直连，严格校验 `Host`/`Origin`/`X-Hub-CSRF` 并拦截公网代理头，亦支持开启 `requireSessionAuth` 一次性 Token 换 `HttpOnly; SameSite=Strict` Cookie 模式）；`127.0.0.1:4790` 仅留作公网回调隔离口。
   - 三级 `PolicyGuard`（Deny-Overrides + Fail-Closed + 纯 JS 轻解析 + Symlink/Realpath 防逃逸）与 SQLite CAS 原子审批状态机（防双击重放与 TOCTOU，30 分钟超时自动安全拒绝）。
   - macOS Seatbelt 离线沙箱（`agent-shell.sb`）+ 最小化 Env Scrubbing + 独立进程组 `kill(-pgid, SIGKILL)` 进程树清剿 + 三层 `SecretRedactor` 脱敏与哈希链安全审计日志。
-- **本地 Web 指挥中心**：React 19 + Vite + Tailwind CSS + CodeMirror 6，4 主屏精简架构（Live Ops 实时围观与双向审批、Analytics & Quota、Integrations & Config 动态模块治理与 Git 回滚、Logs & Skills 脱敏 Live Tail 与限时 Debug）。
+- **本地 Web 指挥中心**：React 19 + Vite + Tailwind CSS + CodeMirror 6，全中文深色侧栏指挥舱（实时指挥、额度与账单、集成与配置、日志与排障，支持 `⌘K` 命令面板与热更新开发）。
 
 ---
 
@@ -95,6 +95,10 @@ security add-generic-password -U -s "com.agent-hub.secrets" -a "dingtalk.client_
 security add-generic-password -U -s "com.agent-hub.secrets" -a "openai.api_key" -w "<YOUR_OPENAI_KEY>"
 # 或 security add-generic-password -U -s "com.agent-hub.secrets" -a "gemini.api_key" -w "<YOUR_GEMINI_KEY>"
 
-# 3. 启动核心服务（控制台将输出 http://127.0.0.1:4789/auth/bootstrap?token=... 引导链接）
+# 3. 开发模式（全栈热更新，推荐开发调试使用）
+# 前端 HMR 访问：http://127.0.0.1:5173（自动代理至 127.0.0.1:4789）
+pnpm dev
+
+# 或生产模式启动（浏览器直接访问 http://127.0.0.1:4789，本地免密直连）
 node packages/core/dist/index.js
 ```

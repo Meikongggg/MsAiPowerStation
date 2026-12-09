@@ -65,18 +65,37 @@ function formatDuration(startMs: number, endMs: number | null): string {
   return `${(diff / 1000).toFixed(1)}s`;
 }
 
+function runStatusLabel(status: TaskRunStatus): string {
+  switch (status) {
+    case 'COMPLETED':
+      return '已完成';
+    case 'RUNNING':
+      return '运行中';
+    case 'WAITING_APPROVAL':
+      return '待审批';
+    case 'FAILED':
+      return '执行失败';
+    case 'CANCELLED':
+      return '已中止';
+    case 'INTERRUPTED':
+      return '已中断';
+    default:
+      return status;
+  }
+}
+
 function runStatusBadge(status: TaskRunStatus): string {
   switch (status) {
     case 'COMPLETED':
-      return 'bg-emerald-950 text-emerald-300 border-emerald-800';
+      return 'bg-emerald-950/70 text-emerald-300 border-emerald-800/70';
     case 'RUNNING':
-      return 'bg-sky-950 text-sky-300 border-sky-800';
+      return 'bg-sky-950/70 text-sky-300 border-sky-800/70';
     case 'WAITING_APPROVAL':
-      return 'bg-amber-950 text-amber-300 border-amber-800';
+      return 'bg-amber-950/70 text-amber-300 border-amber-800/70';
     case 'FAILED':
-      return 'bg-red-950 text-red-300 border-red-800';
+      return 'bg-red-950/70 text-red-300 border-red-800/70';
     default:
-      return 'bg-slate-800 text-slate-300 border-slate-700';
+      return 'bg-slate-800/70 text-slate-300 border-slate-700/70';
   }
 }
 
@@ -143,8 +162,8 @@ export function TaskStreamDrawer({
   };
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/50 flex flex-col h-[520px]">
-      <div className="px-3 py-2 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+    <div className="surface-card rounded-2xl flex flex-col h-[520px] overflow-hidden">
+      <div className="px-4 py-2.5 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-900/40">
         <div className="flex items-center gap-1.5">
           <span className="font-mono text-emerald-400 font-semibold">
             {sessionId ?? 'chat:main'}
@@ -237,7 +256,7 @@ export function TaskStreamDrawer({
                           return (
                             <div key={idx} className="text-slate-300">
                               <span className={b.isError ? 'text-red-400' : 'text-emerald-400'}>
-                                [{b.toolName} {b.isError ? 'ERROR' : 'OK'}]
+                                [{b.toolName} {b.isError ? '失败' : '成功'}]
                               </span>{' '}
                               {b.content}
                             </div>
@@ -280,7 +299,7 @@ export function TaskStreamDrawer({
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-slate-200 truncate">{r.run_id}</span>
                           <span className={`px-1.5 py-0.5 rounded border text-[10px] ${runStatusBadge(r.status)}`}>
-                            {r.status}
+                            {runStatusLabel(r.status)}
                           </span>
                         </div>
                         <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
