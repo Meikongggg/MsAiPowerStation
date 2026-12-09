@@ -14,6 +14,7 @@ import { createConfigAndSecretsRoutes } from './routes/config-git.js';
 import { createHealthRoutes } from './routes/health.js';
 import { createLogRoutes } from './routes/logs.js';
 import { createModuleRoutes } from './routes/modules.js';
+import { createSecurityToolsRoutes } from './routes/security-tools.js';
 import { createTaskRoutes } from './routes/tasks.js';
 import { SseBroker } from './sse-broker.js';
 
@@ -84,6 +85,14 @@ export function createAdminApp(deps: AdminServerDeps): {
   api.route('/config', configApp);
   api.route('/secrets', secretsApp);
   api.route('/logs', createLogRoutes({ kernel: deps.kernel }));
+
+  const { securityApp, policyApp, webhooksApp, worktreesApp } = createSecurityToolsRoutes({
+    kernel: deps.kernel,
+  });
+  api.route('/security', securityApp);
+  api.route('/policy', policyApp);
+  api.route('/webhooks', webhooksApp);
+  api.route('/worktrees', worktreesApp);
 
   // SSE business event stream with Last-Event-ID replay
   api.get('/events/stream', (c) => {
