@@ -155,10 +155,20 @@ export class SkillManager {
         422,
       );
     }
+    if (frontmatter.scope !== opts.scope) {
+      throw new HubError('SKILL_CONFLICT_DETECTED', 'Skill scope does not match target', 422);
+    }
     validateSkillAntiEscalation(opts.markdown);
 
     const filePath = this.getSkillPath(opts.scope, opts.name);
     const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : '';
+    if (existing) {
+      const oldTier = parseSkillMarkdown(existing).frontmatter.risk_tier;
+      const tiers = { tier0: 0, tier1: 1, tier2: 2 };
+      if (tiers[frontmatter.risk_tier] < tiers[oldTier]) {
+        throw new HubError('SKILL_PRIVILEGE_ESCALATION', 'Skill risk tier cannot be lowered', 422);
+      }
+    }
     const unifiedDiff = buildSimpleUnifiedDiff(filePath, existing, opts.markdown);
 
     return {
@@ -215,6 +225,10 @@ export class SkillManager {
     try {
       const content = runGit(this.skillsDir, ['show', `${commitSha}:${relPath}`]);
       validateSkillAntiEscalation(content);
+      const previousTier = parseSkillMarkdown(content).frontmatter.risk_tier;
+      const currentTier = fs.existsSync(filePath) ? parseSkillMarkdown(fs.readFileSync(filePath, 'utf8')).frontmatter.risk_tier : previousTier;
+      const tiers = { tier0: 0, tier1: 1, tier2: 2 };
+      if (tiers[previousTier] < tiers[currentTier]) throw new Error('Skill risk tier cannot be lowered by rollback');
       fs.writeFileSync(filePath, content, { encoding: 'utf8', mode: 0o600 });
       runGit(this.skillsDir, ['add', relPath]);
       runGit(this.skillsDir, [
@@ -232,6 +246,16 @@ export class SkillManager {
         422,
       );
     }
+  }
+
+  listHistory(scope: 'global' | 'project', name: string): Array<{ sha: string; subject: string }> {
+    const proposalPath = this.getSkillPath(scope, name);
+    const relPath = path.relative(this.skillsDir, proposalPath);
+    const output = runGit(this.skillsDir, ['log', '-10', '--format=%H%x09%s', '--', relPath]);
+    return output ? output.split('\n').map((line) => {
+      const [sha = '', subject = ''] = line.split('\t');
+      return { sha, subject };
+    }) : [];
   }
 
   recordUsage(skillId: string, succeeded: boolean, nowMs = Date.now()): void {

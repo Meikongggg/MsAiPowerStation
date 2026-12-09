@@ -9,6 +9,7 @@ import {
 import type { KernelContext } from '../../kernel/power-kernel.js';
 import { PolicyGuard } from '../../security/policy-guard.js';
 import { SecretRedactor } from '../../security/redactor.js';
+import { SkillManager } from '../../skills/skill-manager.js';
 import { executeListDir, executeReadFile } from './fs-read.js';
 import { executeGuardedShell } from './shell-guarded.js';
 
@@ -58,6 +59,16 @@ const CORE_TOOLS: Array<ToolDefinitionSpec & { defaultRiskTier: 0 | 1 | 2 }> = [
       required: ['command'],
     },
   },
+  {
+    name: 'load_skill',
+    description: '按名称加载已批准的 ACTIVE Skill SOP（只读）',
+    defaultRiskTier: 0,
+    inputJsonSchema: {
+      type: 'object',
+      properties: { name: { type: 'string', description: 'Skill 名称' } },
+      required: ['name'],
+    },
+  },
 ];
 
 export class ToolsCoreModule implements PowerModule<KernelContext>, ToolBundle {
@@ -94,7 +105,7 @@ export class ToolsCoreModule implements PowerModule<KernelContext>, ToolBundle {
       enabled: true,
       lifecycleState: 'RUNNING',
       health: 'HEALTHY',
-      summary: 'read_file, list_dir, run_shell ready',
+      summary: 'read_file, list_dir, run_shell, load_skill ready',
       lastCheckedAtMs: Date.now(),
     };
   }
@@ -142,6 +153,15 @@ export class ToolsCoreModule implements PowerModule<KernelContext>, ToolBundle {
         ...(this.allowDirectShellInTest ? { allowDirectForNestedSandboxTest: true } : {}),
       });
       return { content: res.content, isError: res.isError };
+    }
+    if (toolName === 'load_skill') {
+      const name = args['name'];
+      if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9-_]{1,63}$/.test(name)) return { content: 'Invalid Skill name', isError: true };
+      const manager = new SkillManager(this.ctx.paths.skillsDir, this.ctx.db);
+      const skill = manager.listSkills().find((entry) => entry.name === name && entry.status === 'ACTIVE');
+      if (!skill) return { content: 'Skill not found or inactive', isError: true };
+      manager.recordUsage(skill.skillId, true);
+      return { content: this.redactor.redactText(skill.markdown).redacted };
     }
 
     return { content: `Unknown tool "${toolName}" in tools-core`, isError: true };

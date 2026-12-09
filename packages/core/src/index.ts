@@ -3,9 +3,11 @@ import { fileURLToPath } from 'node:url';
 import { SHARED_VERSION } from '@powerstation/shared';
 import { AgentLoop, TaskManager } from './agent/index.js';
 import { openHubDatabase, runMigrations, type SqliteDb } from './db/index.js';
+import { SqliteBackupService } from './db/backup-service.js';
 import { PowerKernel } from './kernel/index.js';
 import { HubModelGateway } from './model/gateway.js';
 import { LocalQuotaProbe } from './model/quota-probe.js';
+import { formatQuickDiagSummary } from './observability/diagnostics-bundle.js';
 import { parseInlineTierOverride } from './model/router.js';
 import {
   buildCostDashboardIntent,
@@ -36,6 +38,10 @@ import {
   SecretRedactor,
 } from './security/index.js';
 import { ensureSeatbeltProfiles } from './security/seatbelt.js';
+import { CronHeartbeatScheduler } from './scheduler/cron-heartbeat.js';
+import { CronRuntime } from './scheduler/cron-runtime.js';
+import { SkillManager } from './skills/skill-manager.js';
+import { SkillEvolutionService } from './skills/evolution-service.js';
 import { createAdminApp, startAdminServer, startWebhookServer } from './server/index.js';
 import { initDefaultConfigs } from './storage/fs-ssot.js';
 import { KeychainStore, type KeychainBackend } from './storage/keychain.js';
@@ -194,6 +200,44 @@ export async function bootstrapPowerStation(
     approvalService,
     auditLog,
   });
+  const skillManager = new SkillManager(paths.skillsDir, db);
+  skillManager.ensureBuiltins();
+  const skillEvolutionService = new SkillEvolutionService(kernel, approvalService, skillManager);
+  await skillEvolutionService.resumeApproved();
+  const cronScheduler = new CronHeartbeatScheduler(db, {
+    runner: async (job, opts) => {
+      if (opts.dryRun) return { status: 'OK', summary: `[试跑] 将执行：${job.name}` };
+      if (job.jobId === 'maintenance:sqlite-backup') {
+        const result = new SqliteBackupService().runDailyBackup({ db, dbPath: paths.dbPath, backupsDir: paths.backupsDir });
+        return { status: result.ok ? 'OK' : 'ERROR', summary: result.ok ? 'SQLite 每日热备完成' : (result.reason ?? 'SQLite 热备失败') };
+      }
+      if (job.jobId === 'maintenance:skills-stale') {
+        const stale = skillManager.sweepStaleSkills();
+        return { status: 'OK', summary: `Skills 过期扫描完成：${stale.length} 项` };
+      }
+      const sessionId = `cron:${job.jobId}`;
+      kernel.ctx.daos.sessions.upsertSession({ sessionId, shortId: null, sessionKey: sessionId, scopeType: 'global', title: job.name });
+      const { promise } = taskManager.startTask({ sessionId, userText: job.promptOrCheck, triggerSource: 'cron' });
+      const result = await promise;
+      return { status: result.status === 'COMPLETED' ? 'OK' : 'ERROR', summary: result.finalMarkdown };
+    },
+    deliverNotification: async (job, summary) => {
+      if (job.jobId.startsWith('maintenance:')) return;
+      const owner = kernel.ctx.configBus.getHubConfig().owner_identities.dingtalk[0];
+      if (!owner || options.disableLiveDingTalkStream) return;
+      await dingTalkModule.renderStreamUpdate({ spaceType: 'dm', spaceId: owner }, {
+        sessionId: `cron:${job.jobId}`, runId: `cron_${Date.now()}`, shortId: null,
+        title: job.name, statusLabel: '巡检完成', phase: 'completed',
+        contentMarkdown: redactor.redactText(summary).redacted, traceLines: [], isFinal: true,
+      });
+    },
+  });
+  cronScheduler.loadFromFiles({ cronYamlPath: paths.cronYaml, heartbeatMdPath: paths.heartbeatMd });
+  cronScheduler.upsertJob({ jobId: 'maintenance:sqlite-backup', name: 'SQLite 每日热备', jobType: 'cron', cronExpr: '15 2 * * *', promptOrCheck: 'backup', enabled: true });
+  cronScheduler.upsertJob({ jobId: 'maintenance:skills-stale', name: 'Skills 过期扫描', jobType: 'cron', cronExpr: '0 3 * * *', promptOrCheck: 'sweep', enabled: true });
+  const cronRuntime = new CronRuntime(cronScheduler, db, () => kernel.isKillSwitchActive() || kernel.isSafeMode(), (jobId, error) => {
+    logger.error('cron', `Scheduled job ${jobId} failed`, { error: error instanceof Error ? error.message : String(error) });
+  });
 
   // Wire DingTalk inbound messages -> Slash commands / Fallback reply approval / AgentLoop
   dingTalkModule.onInboundMessage(async (msg) => {
@@ -220,6 +264,10 @@ export async function bootstrapPowerStation(
 
     const slash = parseSlashCommand(msg.text);
     if (slash) {
+      if ((slash.command === 'diag' || slash.command === 'skill') && !kernel.ctx.configBus.getHubConfig().owner_identities.dingtalk.includes(msg.senderId)) {
+        logger.warn('channel-dingtalk', 'Denied privileged slash command from non-owner', { command: slash.command });
+        return;
+      }
       if (slash.command === 'stop') {
         if (slash.target === 'all') taskManager.stopAllTasks();
         else if (typeof slash.target === 'number') {
@@ -268,8 +316,66 @@ export async function bootstrapPowerStation(
         );
         return;
       }
-      if (slash.command === 'diag' && slash.debugModule) {
-        logger.enableModuleDebug(slash.debugModule, slash.debugTtlSec ?? 900);
+      if (slash.command === 'diag') {
+        let summary: string;
+        if (slash.debugModule) {
+          logger.enableModuleDebug(slash.debugModule, slash.debugTtlSec ?? 900);
+          summary = `已为模块 \`${slash.debugModule}\` 开启限时调试日志。`;
+        } else {
+          let runId: string | undefined;
+          const target = slash.target;
+          if (target && target !== 'last') {
+            const shortIdMatch = /^#(\d+)$/.exec(target);
+            if (shortIdMatch) {
+              const session = kernel.ctx.daos.sessions.getByShortId(Number(shortIdMatch[1]));
+              const row = session
+                ? (db.prepare('SELECT run_id FROM task_runs WHERE session_id = ? ORDER BY started_at_ms DESC LIMIT 1').get(session.session_id) as { run_id: string } | undefined)
+                : undefined;
+              if (!row) summary = `未找到会话 ${target} 的执行记录。`;
+              else runId = row.run_id;
+            } else if (/^[a-zA-Z0-9_-]{1,100}$/.test(target)) {
+              runId = target;
+            } else {
+              summary = '用法：/diag [#会话编号|run_id|last]';
+            }
+          }
+          summary ??= formatQuickDiagSummary({ runsDir: paths.runsDir, db, ...(runId ? { runId } : {}) });
+          if (runId && summary === '暂无历史执行记录可供诊断。') summary = `未找到执行记录：${runId}`;
+        }
+        await dingTalkModule.renderStreamUpdate(
+          { spaceType: msg.spaceType, spaceId: msg.spaceId },
+          {
+            sessionId: 'chat:main', runId: `diag_${Date.now()}`, shortId: null,
+            title: '快速诊断', statusLabel: '✅ 已完成', phase: 'completed',
+            contentMarkdown: redactor.redactText(summary).redacted,
+            traceLines: [], isFinal: true,
+          },
+        );
+        return;
+      }
+      if (slash.command === 'skill') {
+        let content: string;
+        if (slash.subcommand === 'list') {
+          const skills = skillManager.listSkills();
+          content = skills.length ? skills.map((s) => `- \`${s.name}\` · ${s.status} · ${s.description}`).join('\n') : '暂无 Skills。';
+        } else if (slash.subcommand === 'create' && slash.args.length >= 2) {
+          const [name = '', ...descriptionParts] = slash.args;
+          const description = descriptionParts.join(' ').trim();
+          const markdown = `---\nname: ${name}\ndescription: ${JSON.stringify(description.slice(0, 300))}\nscope: global\nrisk_tier: tier1\n---\n${description}\n`;
+          const result = await skillEvolutionService.propose({ scope: 'global', name, markdown, source: 'dingtalk_chat' });
+          content = `已生成 Skill 草案与 Diff，并发起 Tier 1 审批。审批编号：\`${result.approvalId}\`。批准后才会落盘。`;
+        } else if (slash.subcommand === 'rollback' && slash.args.length === 2) {
+          const [name = '', commitSha = ''] = slash.args;
+          const result = await skillEvolutionService.proposeRollback({ scope: 'global', name, commitSha, source: 'dingtalk_chat' });
+          content = `已发起 Skill 回滚审批：\`${result.approvalId}\`。`;
+        } else {
+          content = '用法：/skill list；/skill create <英文名称> <一句话 SOP>；/skill rollback <英文名称> <commit SHA>';
+        }
+        await dingTalkModule.renderStreamUpdate({ spaceType: msg.spaceType, spaceId: msg.spaceId }, {
+          sessionId: 'skills:evolution', runId: `skill_cmd_${Date.now()}`, shortId: null,
+          title: 'Skills 工坊', statusLabel: '✅ 已处理', phase: 'completed',
+          contentMarkdown: redactor.redactText(content).redacted, traceLines: [], isFinal: true,
+        });
         return;
       }
       return;
@@ -337,6 +443,8 @@ export async function bootstrapPowerStation(
     kernel,
     taskManager,
     approvalService,
+    skillEvolutionService,
+    cronScheduler,
     adminPort: hubCfg.runtime.admin_port,
     webDistDir,
   });
@@ -350,6 +458,8 @@ export async function bootstrapPowerStation(
       kernel,
       taskManager,
       approvalService,
+      skillEvolutionService,
+      cronScheduler,
       adminPort: hubCfg.runtime.admin_port,
       webDistDir,
     });
@@ -361,11 +471,15 @@ export async function bootstrapPowerStation(
     closeWebhookHttp = webhookSrv.close;
     bootstrapUrl = `http://127.0.0.1:${hubCfg.runtime.admin_port}`;
     logger.info('server', `Admin Console listening on ${bootstrapUrl}`);
+    cronRuntime.start();
   }
 
   const shutdown = async (reason = 'shutdown') => {
+    cronRuntime.stop();
+    skillEvolutionService.close();
     approvalService.stopWatchdog();
     taskManager.stopAllTasks();
+    await cronRuntime.drain();
     adminApp.sseBroker.dispose();
     if (closeAdminHttp) await closeAdminHttp();
     if (closeWebhookHttp) await closeWebhookHttp();

@@ -50,6 +50,11 @@ describe('T4.2 SkillManager explicit evolution, anti-escalation, Git rollback & 
     mgr.rollbackSkill('global', 'deploy-check', c1.commitSha);
     expect(fs.readFileSync(c1.filePath, 'utf8')).toContain('v1 check');
 
+    const strictMd = v1Md.replace('scope: global', 'scope: global\nrisk_tier: tier2');
+    mgr.commitSkillDraft({ scope: 'global', name: 'deploy-check', markdown: strictMd, nowMs: t0 });
+    expect(() => mgr.proposeSkillDraft({ scope: 'global', name: 'deploy-check', markdown: v1Md })).toThrow(/risk tier cannot be lowered/);
+    expect(() => mgr.rollbackSkill('global', 'deploy-check', c1.commitSha)).toThrow(/rollback/);
+
     // 31 days later -> deploy-check becomes STALE and is excluded from active L2 index
     const thirtyOneDaysLater = t0 + 31 * 24 * 3600 * 1000;
     const swept = mgr.sweepStaleSkills(thirtyOneDaysLater, 30);

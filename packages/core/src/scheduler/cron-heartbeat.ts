@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import YAML from 'yaml';
 import { z } from 'zod';
 import type { SqliteDb } from '../db/index.js';
+import { parseCron } from './cron-expression.js';
 
 export const CronJobSpecSchema = z.object({
   jobId: z.string().min(1),
@@ -91,6 +92,7 @@ export class CronHeartbeatScheduler {
 
   upsertJob(job: CronJobSpec): void {
     const validated = CronJobSpecSchema.parse(job);
+    if (!parseCron(validated.cronExpr)) throw new Error(`Invalid cron expression for job ${validated.jobId}`);
     this.jobs.set(validated.jobId, validated);
     const now = Date.now();
     this.db

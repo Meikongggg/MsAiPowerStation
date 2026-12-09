@@ -8,6 +8,8 @@ import type { AdminSseTopic } from '@powerstation/shared';
 import type { TaskManager } from '../agent/task-manager.js';
 import type { PowerKernel } from '../kernel/power-kernel.js';
 import type { ApprovalService } from '../security/approval-service.js';
+import type { SkillEvolutionService } from '../skills/evolution-service.js';
+import type { CronHeartbeatScheduler } from '../scheduler/cron-heartbeat.js';
 import { AdminAuthManager, createAdminSecurityMiddleware } from './auth-middleware.js';
 import { createAnalyticsRoutes } from './routes/analytics.js';
 import { createApprovalRoutes } from './routes/approvals.js';
@@ -24,6 +26,8 @@ export interface AdminServerDeps {
   kernel: PowerKernel;
   taskManager: TaskManager;
   approvalService: ApprovalService;
+  skillEvolutionService?: SkillEvolutionService;
+  cronScheduler?: CronHeartbeatScheduler;
   adminPort?: number;
   webDistDir?: string;
   requireSessionAuth?: boolean;
@@ -97,10 +101,19 @@ export function createAdminApp(deps: AdminServerDeps): {
   api.route('/worktrees', worktreesApp);
 
   api.route('/analytics', createAnalyticsRoutes({ kernel: deps.kernel }));
-  const { skillsApp, memoryApp, diagnosticsApp } = createKnowledgeRoutes({ kernel: deps.kernel });
+  const { skillsApp, memoryApp, diagnosticsApp } = createKnowledgeRoutes({ kernel: deps.kernel, ...(deps.skillEvolutionService ? { skillEvolutionService: deps.skillEvolutionService } : {}) });
   api.route('/skills', skillsApp);
   api.route('/memory', memoryApp);
   api.route('/diagnostics', diagnosticsApp);
+  api.post('/cron/:jobId/trigger', async (c) => {
+    if (!deps.cronScheduler) return c.json({ ok: false }, 503);
+    const body = (await c.req.json().catch(() => ({}))) as { dryRun?: boolean };
+    const result = await deps.cronScheduler.triggerJob(c.req.param('jobId'), {
+      dryRun: body.dryRun !== false,
+      killSwitchActive: deps.kernel.isKillSwitchActive() || deps.kernel.isSafeMode(),
+    });
+    return c.json({ ok: result.status !== 'ERROR', data: result, serverTimeMs: Date.now() });
+  });
 
   // SSE business event stream with Last-Event-ID replay
   api.get('/events/stream', (c) => {

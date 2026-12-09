@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { SkillManager } from '../skills/skill-manager.js';
 import {
   formatShortId,
   HubError,
@@ -88,6 +89,10 @@ export class AgentLoop {
     const l2UserMd = fs.existsSync(ctx.paths.userMd)
       ? fs.readFileSync(ctx.paths.userMd, 'utf8')
       : '';
+    const activeSkills = new SkillManager(ctx.paths.skillsDir, ctx.db).getActiveL2Index();
+    const l2SkillIndex = activeSkills.length > 0
+      ? `\n<available_skills>\n${activeSkills.map((skill) => `- ${skill.name}: ${skill.description}`).join('\n')}\n</available_skills>`
+      : '';
 
     // Collect all tools from registered ToolBundles sorted alphabetically (L1 Cache invariant)
     const toolMap = new Map<string, { bundle: ToolBundle; defaultRiskTier: 0 | 1 | 2 }>();
@@ -146,7 +151,7 @@ export class AgentLoop {
         const streamReq = {
           systemBlocks: {
             l0SystemPrompt: DEFAULT_L0_SYSTEM_PROMPT,
-            l2FrozenProfileAndSkillsIndex: l2UserMd,
+            l2FrozenProfileAndSkillsIndex: l2UserMd + l2SkillIndex,
             l3TaskAnchorAndWorkingState: '',
           },
           tools: toolSpecs,
