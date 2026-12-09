@@ -101,4 +101,7 @@ pnpm dev
 
 # 或生产模式启动（浏览器直接访问 http://127.0.0.1:4789，本地免密直连）
 node packages/core/dist/index.js
+
+# 4. 可选：安装 macOS LaunchAgent（Aqua 会话，7×24 后台自愈常驻）
+bash scripts/launchd/install-launchd.sh
 ```

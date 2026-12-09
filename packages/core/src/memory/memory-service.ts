@@ -183,6 +183,35 @@ export class MemoryService {
       };
     });
 
+    // Fallback substring search for CJK queries (SQLite unicode61 does not segment continuous CJK)
+    if (ranked.length === 0 && query.trim().length > 0) {
+      const likePattern = `%${query.trim()}%`;
+      const fbWhere: string[] = ['(title LIKE ? OR content LIKE ? OR tags_json LIKE ?)'];
+      const fbParams: unknown[] = [likePattern, likePattern, likePattern];
+      if (opts?.scope) {
+        fbWhere.push('scope = ?');
+        fbParams.push(opts.scope);
+      }
+      if (opts?.projectId) {
+        fbWhere.push('project_id = ?');
+        fbParams.push(opts.projectId);
+      }
+      fbParams.push(limit);
+
+      const fallbackRows = this.db
+        .prepare(`SELECT * FROM memory_entries WHERE ${fbWhere.join(' AND ')} ORDER BY updated_at_ms DESC LIMIT ?`)
+        .all(...fbParams) as MemoryEntryRow[];
+
+      for (const row of fallbackRows) {
+        const effectiveDecayWeight = computeSixtyDayDecay(row.updated_at_ms, nowMs);
+        ranked.push({
+          ...row,
+          effectiveDecayWeight,
+          finalScore: 0.5 * effectiveDecayWeight * row.confidence,
+        });
+      }
+    }
+
     ranked.sort((a, b) => b.finalScore - a.finalScore);
     return ranked.slice(0, limit);
   }
