@@ -23,14 +23,19 @@ import type {
 } from './modules/model-gemini-cli/runner.js';
 import { OllamaModule } from './modules/model-ollama/index.js';
 import { OpenAiApiModule } from './modules/model-openai-api/index.js';
+import { SourceGitHubModule } from './modules/source-github/index.js';
+import { SourceTeambitionModule } from './modules/source-teambition/index.js';
+import { SourceWebhookGenericModule } from './modules/source-webhook-generic/index.js';
 import { ToolsCoreModule } from './modules/tools-core/index.js';
+import { ToolsPlaywrightModule } from './modules/tools-playwright/index.js';
+import { ToolsWorktreeModule } from './modules/tools-worktree/index.js';
 import {
   ApprovalService,
   AuditLogService,
-  ensureSeatbeltProfile,
   PolicyGuard,
   SecretRedactor,
 } from './security/index.js';
+import { ensureSeatbeltProfiles } from './security/seatbelt.js';
 import { createAdminApp, startAdminServer, startWebhookServer } from './server/index.js';
 import { initDefaultConfigs } from './storage/fs-ssot.js';
 import { KeychainStore, type KeychainBackend } from './storage/keychain.js';
@@ -83,7 +88,7 @@ export async function bootstrapPowerStation(
   assertNotRoot();
 
   const paths = initDefaultConfigs(options.hubHome);
-  ensureSeatbeltProfile(paths.sandboxDir);
+  ensureSeatbeltProfiles(paths.sandboxDir);
 
   const db = openHubDatabase(paths.dbPath);
   runMigrations(db);
@@ -133,6 +138,11 @@ export async function bootstrapPowerStation(
   const toolsCoreModule = new ToolsCoreModule(
     options.allowDirectShellInTest ? { allowDirectShellInTest: true } : {},
   );
+  const toolsWorktreeModule = new ToolsWorktreeModule();
+  const sourceWebhookGenericModule = new SourceWebhookGenericModule();
+  const sourceGitHubModule = new SourceGitHubModule();
+  const sourceTeambitionModule = new SourceTeambitionModule();
+  const toolsPlaywrightModule = new ToolsPlaywrightModule();
 
   kernel.registerModule(dingTalkModule);
   kernel.registerModule(codexCliModule);
@@ -141,6 +151,11 @@ export async function bootstrapPowerStation(
   kernel.registerModule(geminiModule);
   kernel.registerModule(ollamaModule);
   kernel.registerModule(toolsCoreModule);
+  kernel.registerModule(toolsWorktreeModule);
+  kernel.registerModule(sourceWebhookGenericModule);
+  kernel.registerModule(sourceGitHubModule);
+  kernel.registerModule(sourceTeambitionModule);
+  kernel.registerModule(toolsPlaywrightModule);
 
   const bootRes = await kernel.boot({ skipCrashCheck: options.startHttpServers === false });
   logger.info('kernel', 'PowerKernel booted', {
