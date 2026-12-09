@@ -49,6 +49,12 @@ body {
     0 12px 28px -12px rgba(0, 0, 0, 0.7);
 }
 
+/* Accessible keyboard focus ring */
+:focus-visible {
+  outline: 2px solid rgba(52, 211, 153, 0.78);
+  outline-offset: 2px;
+}
+
 /* Custom sleek scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

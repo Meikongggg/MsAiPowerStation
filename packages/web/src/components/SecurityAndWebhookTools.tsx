@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { SegmentedTabs } from './ui/Controls';
+import { useToast } from './ui/Toast';
 
 type ToolTab = 'seatbelt' | 'policy' | 'webhook' | 'worktrees';
 
@@ -67,7 +69,17 @@ const TIER_BADGE: Record<PolicyEvalResult['tier'], { label: string; cls: string 
   },
 };
 
+const WORKTREE_STATUS_LABEL: Record<string, string> = {
+  ACTIVE: '活跃运行',
+  PENDING_MERGE: '待合并',
+  PR_OPENED: '已提 PR',
+  ORPHANED_DIRTY: '脏孤儿目录',
+  ORPHANED_CLEAN: '干净孤儿目录',
+  REMOVED: '已清理',
+};
+
 export function SecurityAndWebhookTools() {
+  const toast = useToast();
   const [tab, setTab] = useState<ToolTab>('seatbelt');
 
   // Seatbelt state
@@ -78,6 +90,7 @@ export function SecurityAndWebhookTools() {
   const [policyKind, setPolicyKind] = useState<'shell' | 'read_file' | 'write_file'>('shell');
   const [policyTarget, setPolicyTarget] = useState('cat ~/.ssh/id_ed25519');
   const [policyTainted, setPolicyTainted] = useState(false);
+  const [policyBusy, setPolicyBusy] = useState(false);
   const [policyResult, setPolicyResult] = useState<PolicyEvalResult | null>(null);
 
   // Webhook dry-run state
@@ -85,19 +98,22 @@ export function SecurityAndWebhookTools() {
   const [whPayload, setWhPayload] = useState(
     JSON.stringify({ action: 'opened', pull_request: { number: 42, title: '修复登录异常' } }, null, 2),
   );
+  const [whBusy, setWhBusy] = useState(false);
   const [whResult, setWhResult] = useState<WebhookDryRunResult | null>(null);
 
   // Worktrees state
   const [worktrees, setWorktrees] = useState<WorktreeItem[]>([]);
+  const [wtError, setWtError] = useState<string | null>(null);
   const [wtNotice, setWtNotice] = useState<string | null>(null);
   const [confirmForceRunId, setConfirmForceRunId] = useState<string | null>(null);
 
   const loadWorktrees = useCallback(async () => {
+    setWtError(null);
     try {
       const res = await apiRequest<{ worktrees: WorktreeItem[] }>('/worktrees');
       setWorktrees(res.data.worktrees);
-    } catch {
-      setWorktrees([]);
+    } catch (err) {
+      setWtError(err instanceof Error ? err.message : String(err));
     }
   }, []);
 
@@ -112,6 +128,13 @@ export function SecurityAndWebhookTools() {
     try {
       const res = await apiRequest<SeatbeltReport>('/security/seatbelt-selftest', { method: 'POST' });
       setSbReport(res.data);
+      if (res.data.ok) {
+        toast.success('Seatbelt 4 项沙箱自检全部通过');
+      } else {
+        toast.warning('Seatbelt 自检发现未通过项', '请查看下方逐项检测详情。');
+      }
+    } catch (err) {
+      toast.error('Seatbelt 自检执行失败', err instanceof Error ? err.message : String(err));
     } finally {
       setSbBusy(false);
     }
@@ -119,40 +142,60 @@ export function SecurityAndWebhookTools() {
 
   const runPolicyEval = async () => {
     if (!policyTarget.trim()) return;
-    const res = await apiRequest<PolicyEvalResult>('/policy/evaluate', {
-      method: 'POST',
-      body: { kind: policyKind, target: policyTarget.trim(), tainted: policyTainted },
-    });
-    setPolicyResult(res.data);
+    setPolicyBusy(true);
+    try {
+      const res = await apiRequest<PolicyEvalResult>('/policy/evaluate', {
+        method: 'POST',
+        body: { kind: policyKind, target: policyTarget.trim(), tainted: policyTainted },
+      });
+      setPolicyResult(res.data);
+    } catch (err) {
+      toast.error('策略试算失败', err instanceof Error ? err.message : String(err));
+    } finally {
+      setPolicyBusy(false);
+    }
   };
 
   const runWebhookDryRun = async () => {
-    const res = await apiRequest<WebhookDryRunResult>('/webhooks/dry-run', {
-      method: 'POST',
-      body: {
-        source: whSource,
-        headers: { 'x-github-event': 'pull_request' },
-        rawBody: whPayload,
-      },
-    });
-    setWhResult(res.data);
+    setWhBusy(true);
+    try {
+      const res = await apiRequest<WebhookDryRunResult>('/webhooks/dry-run', {
+        method: 'POST',
+        body: {
+          source: whSource,
+          headers: { 'x-github-event': 'pull_request' },
+          rawBody: whPayload,
+        },
+      });
+      setWhResult(res.data);
+    } catch (err) {
+      toast.error('Webhook 沙盒试跑失败', err instanceof Error ? err.message : String(err));
+    } finally {
+      setWhBusy(false);
+    }
   };
 
   const cleanupWorktree = async (runId: string, forceDeleteConfirmed: boolean) => {
-    const res = await apiRequest<{
-      removed: string[];
-      orphanedDirty: Array<{ runId: string; patchPath: string }>;
-    }>(`/worktrees/${encodeURIComponent(runId)}/cleanup`, {
-      method: 'POST',
-      body: { forceDeleteConfirmed },
-    });
-    if (res.data.orphanedDirty.length > 0) {
-      const dirty = res.data.orphanedDirty[0]!;
-      setWtNotice(`已保护脏目录并导出补丁备份至：${dirty.patchPath}（如需强制销毁请二次确认）`);
-    } else if (res.data.removed.length > 0) {
-      setWtNotice(`已安全清理 Worktree：${runId}`);
+    try {
+      const res = await apiRequest<{
+        removed: string[];
+        orphanedDirty: Array<{ runId: string; patchPath: string }>;
+      }>(`/worktrees/${encodeURIComponent(runId)}/cleanup`, {
+        method: 'POST',
+        body: { forceDeleteConfirmed },
+      });
+      if (res.data.orphanedDirty.length > 0) {
+        const dirty = res.data.orphanedDirty[0]!;
+        setWtNotice(`已保护脏目录并导出补丁备份至：${dirty.patchPath}（如需强制销毁请二次确认）`);
+        toast.warning('检测到脏目录，已导出补丁备份', dirty.patchPath);
+      } else if (res.data.removed.length > 0) {
+        setWtNotice(`已安全清理 Worktree：${runId}`);
+        toast.success('已安全清理 Worktree', runId);
+      }
+      await loadWorktrees();
+    } catch (err) {
+      toast.error('清理 Worktree 失败', err instanceof Error ? err.message : String(err));
     }
-    await loadWorktrees();
   };
 
   return (
@@ -165,34 +208,16 @@ export function SecurityAndWebhookTools() {
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl border border-slate-800 bg-slate-950/80 p-1 text-xs gap-1">
-          {(
-            [
-              { id: 'seatbelt', label: '沙箱自检', icon: ShieldCheck },
-              { id: 'policy', label: '策略试算', icon: ShieldQuestion },
-              { id: 'webhook', label: 'Webhook 沙盒', icon: Webhook },
-              { id: 'worktrees', label: 'Worktree 清理', icon: FolderGit2 },
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors ${
-                  active
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedTabs
+          value={tab}
+          onChange={setTab}
+          options={[
+            { id: 'seatbelt', label: '沙箱自检', icon: <ShieldCheck className="w-3.5 h-3.5" /> },
+            { id: 'policy', label: '策略试算', icon: <ShieldQuestion className="w-3.5 h-3.5" /> },
+            { id: 'webhook', label: 'Webhook 沙盒', icon: <Webhook className="w-3.5 h-3.5" /> },
+            { id: 'worktrees', label: 'Worktree 清理', icon: <FolderGit2 className="w-3.5 h-3.5" /> },
+          ]}
+        />
       </div>
 
       {tab === 'seatbelt' && (
@@ -201,7 +226,7 @@ export function SecurityAndWebhookTools() {
             type="button"
             disabled={sbBusy}
             onClick={() => void runSelfTest()}
-            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-medium text-white inline-flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
           >
             <Play className="w-3.5 h-3.5" />
             {sbBusy ? '正在运行 4 项内核自检...' : '一键运行 Seatbelt 4 项冒烟自检'}
@@ -225,7 +250,7 @@ export function SecurityAndWebhookTools() {
                   )}
                   <div>
                     <div className="font-semibold text-slate-100">{chk.name}</div>
-                    <div className="text-slate-400 mt-0.5">{chk.detail}</div>
+                    <div className="text-slate-300 mt-0.5">{chk.detail}</div>
                   </div>
                 </div>
               ))}
@@ -238,6 +263,7 @@ export function SecurityAndWebhookTools() {
         <div className="space-y-3">
           <div className="flex flex-wrap gap-2 items-center">
             <select
+              aria-label="策略操作类型"
               value={policyKind}
               onChange={(e) => setPolicyKind(e.target.value as 'shell' | 'read_file' | 'write_file')}
               className="rounded-xl bg-slate-950 border border-slate-700/80 px-3 py-2 text-xs text-slate-200"
@@ -248,31 +274,34 @@ export function SecurityAndWebhookTools() {
             </select>
             <input
               type="text"
+              aria-label="策略试算目标命令或路径"
               value={policyTarget}
               onChange={(e) => setPolicyTarget(e.target.value)}
               placeholder="输入命令或文件路径，例如 cat ~/.ssh/id_ed25519"
-              className="flex-1 min-w-[240px] rounded-xl bg-slate-950 border border-slate-700/80 px-3 py-2 text-xs font-mono text-slate-100"
+              className="flex-1 min-w-[220px] rounded-xl bg-slate-950 border border-slate-700/80 px-3 py-2 text-xs font-mono text-slate-100"
             />
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-300">
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 whitespace-nowrap">
               <input
                 type="checkbox"
                 checked={policyTainted}
                 onChange={(e) => setPolicyTainted(e.target.checked)}
+                className="accent-emerald-500"
               />
               外部不可信输入（tainted）
             </label>
             <button
               type="button"
+              disabled={policyBusy || !policyTarget.trim()}
               onClick={() => void runPolicyEval()}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white"
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-medium text-white whitespace-nowrap transition-colors"
             >
-              立即试算
+              {policyBusy ? '试算中...' : '立即试算'}
             </button>
           </div>
 
           {policyResult && (
             <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 text-xs space-y-1.5">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className={`px-2 py-0.5 rounded-md border font-medium ${TIER_BADGE[policyResult.tier].cls}`}>
                   {TIER_BADGE[policyResult.tier].label}
                 </span>
@@ -288,6 +317,7 @@ export function SecurityAndWebhookTools() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <select
+              aria-label="Webhook 事件源"
               value={whSource}
               onChange={(e) => setWhSource(e.target.value)}
               className="rounded-xl bg-slate-950 border border-slate-700/80 px-3 py-1.5 text-xs text-slate-200"
@@ -298,13 +328,15 @@ export function SecurityAndWebhookTools() {
             </select>
             <button
               type="button"
+              disabled={whBusy}
               onClick={() => void runWebhookDryRun()}
-              className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white"
+              className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-medium text-white whitespace-nowrap transition-colors"
             >
-              零副作用 5 阶段试跑
+              {whBusy ? '试跑中...' : '零副作用 5 阶段试跑'}
             </button>
           </div>
           <textarea
+            aria-label="Webhook JSON 载荷"
             value={whPayload}
             onChange={(e) => setWhPayload(e.target.value)}
             rows={5}
@@ -334,16 +366,24 @@ export function SecurityAndWebhookTools() {
       {tab === 'worktrees' && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-400">共 {worktrees.length} 条隔离 Worktree 记录</span>
+            <span className="text-xs text-slate-400 font-mono tabular-nums">
+              共 {worktrees.length} 条隔离 Worktree 记录
+            </span>
             <button
               type="button"
               onClick={() => void loadWorktrees()}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 inline-flex items-center gap-1"
+              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
             >
               <RefreshCw className="w-3 h-3" />
               刷新
             </button>
           </div>
+
+          {wtError && (
+            <div className="rounded-xl border border-red-500/40 bg-red-950/35 px-3 py-2 text-xs text-red-200">
+              加载 Worktree 列表失败：{wtError}
+            </div>
+          )}
 
           {wtNotice && (
             <div className="rounded-xl border border-amber-800/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
@@ -351,21 +391,30 @@ export function SecurityAndWebhookTools() {
             </div>
           )}
 
-          {worktrees.length === 0 ? (
-            <div className="text-xs text-slate-500 text-center py-6">暂无 Worktree 隔离目录记录</div>
+          {worktrees.length === 0 && !wtError ? (
+            <div className="text-xs text-slate-400 text-center py-6">暂无 Worktree 隔离目录记录</div>
           ) : (
             <div className="divide-y divide-slate-800/70 rounded-xl border border-slate-800/80 overflow-hidden">
               {worktrees.map((wt) => (
-                <div key={wt.run_id} className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-950/50">
+                <div
+                  key={wt.run_id}
+                  className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-950/50"
+                >
                   <div className="space-y-0.5 min-w-0">
                     <div className="font-mono text-slate-200 truncate">
                       {wt.repo_slug} · {wt.branch_name}
                     </div>
-                    <div className="text-[11px] text-slate-500 truncate">{wt.worktree_path}</div>
+                    <div className="text-[11px] text-slate-400 truncate font-mono">{wt.worktree_path}</div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 font-mono text-[11px]">
-                      {wt.status}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded-md font-medium text-[11px] whitespace-nowrap ${
+                        wt.status === 'ORPHANED_DIRTY'
+                          ? 'bg-amber-950/70 text-amber-200 border border-amber-600/40'
+                          : 'bg-slate-800 text-slate-200'
+                      }`}
+                    >
+                      {WORKTREE_STATUS_LABEL[wt.status] ?? wt.status}
                     </span>
                     {wt.status !== 'REMOVED' && (
                       <button
@@ -375,7 +424,7 @@ export function SecurityAndWebhookTools() {
                             ? setConfirmForceRunId(wt.run_id)
                             : void cleanupWorktree(wt.run_id, false)
                         }
-                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-red-900/70 text-red-200 inline-flex items-center gap-1"
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-red-900/70 text-red-200 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
                       >
                         <Trash2 className="w-3 h-3" />
                         {wt.status === 'ORPHANED_DIRTY' ? '确认强删' : '安全清理'}
