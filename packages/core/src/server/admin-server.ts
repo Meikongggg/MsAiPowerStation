@@ -9,9 +9,11 @@ import type { TaskManager } from '../agent/task-manager.js';
 import type { PowerKernel } from '../kernel/power-kernel.js';
 import type { ApprovalService } from '../security/approval-service.js';
 import { AdminAuthManager, createAdminSecurityMiddleware } from './auth-middleware.js';
+import { createAnalyticsRoutes } from './routes/analytics.js';
 import { createApprovalRoutes } from './routes/approvals.js';
 import { createConfigAndSecretsRoutes } from './routes/config-git.js';
 import { createHealthRoutes } from './routes/health.js';
+import { createKnowledgeRoutes } from './routes/knowledge.js';
 import { createLogRoutes } from './routes/logs.js';
 import { createModuleRoutes } from './routes/modules.js';
 import { createSecurityToolsRoutes } from './routes/security-tools.js';
@@ -93,6 +95,12 @@ export function createAdminApp(deps: AdminServerDeps): {
   api.route('/policy', policyApp);
   api.route('/webhooks', webhooksApp);
   api.route('/worktrees', worktreesApp);
+
+  api.route('/analytics', createAnalyticsRoutes({ kernel: deps.kernel }));
+  const { skillsApp, memoryApp, diagnosticsApp } = createKnowledgeRoutes({ kernel: deps.kernel });
+  api.route('/skills', skillsApp);
+  api.route('/memory', memoryApp);
+  api.route('/diagnostics', diagnosticsApp);
 
   // SSE business event stream with Last-Event-ID replay
   api.get('/events/stream', (c) => {

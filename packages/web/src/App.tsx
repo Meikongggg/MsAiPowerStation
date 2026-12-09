@@ -6,6 +6,7 @@ import { AppShell, type MainScreenId } from './components/layout/AppShell';
 import type { TraceEventItem } from './components/TaskStreamDrawer';
 import { useSse } from './hooks/useSse';
 import { apiRequest } from './lib/api';
+import { Analytics } from './pages/Analytics';
 import { Integrations } from './pages/Integrations';
 import { LiveOps } from './pages/LiveOps';
 import { ModulesAndHistory } from './pages/ModulesAndHistory';
@@ -76,15 +77,7 @@ export function App() {
         {screen === 'live-ops' && (
           <LiveOps liveTracesBySession={tracesBySession} refreshToken={refreshToken} />
         )}
-        {screen === 'analytics' && (
-          <div className="surface-card rounded-2xl p-6 space-y-3">
-            <h2 className="text-base font-semibold text-white">双 Pro 订阅额度与原厂 API 账单看板</h2>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              当前可在钉钉单聊发送 <code className="px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 font-mono">/cost</code> 查看实时双 Pro 额度与今日消费；
-              可视化 4 大 ECharts 统计图表（双 Pro 额度仪 / API 成本与缓存节省 / 路由效能 / Webhook 5 级漏斗）将在 Phase 4 完整接入。
-            </p>
-          </div>
-        )}
+        {screen === 'analytics' && <Analytics />}
         {screen === 'integrations' && <Integrations />}
         {screen === 'logs-skills' && <ModulesAndHistory />}
       </AppShell>

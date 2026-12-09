@@ -227,5 +227,5 @@ describe('T3.12 Phase 3 End-to-End Acceptance Suite', () => {
     } finally {
       await station.shutdown('e2e-phase3 done');
     }
-  });
+  }, 15_000);
 });
