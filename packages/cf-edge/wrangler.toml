@@ -1,0 +1,9 @@
+name = "ms-ai-powerstation-edge-buffer"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[[d1_databases]]
+binding = "EDGE_BUFFER_DB"
+database_name = "powerstation-edge-buffer"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"

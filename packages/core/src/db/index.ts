@@ -18,6 +18,13 @@ export {
 } from './dao/cli-quota.js';
 export { ApprovalsDao, type ApprovalRow } from './dao/approvals.js';
 export {
+  WorktreesDao,
+  type UpsertWorktreeInput,
+  type WorktreeDepStrategy,
+  type WorktreeRow,
+  type WorktreeStatus,
+} from './dao/worktrees.js';
+export {
   AuditLogDao,
   LedgerDao,
   RawEventsDao,

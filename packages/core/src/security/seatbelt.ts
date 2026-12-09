@@ -4,13 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { HubError } from '@powerstation/shared';
 
-const MINIMAL_AGENT_SHELL_SB = `(version 1)
-;; MsAiPowerStation - Strict Offline Seatbelt Profile (Phase 1 Minimal + S1-A)
-;; Params (-D): WRITABLE_DIR, HOME_DIR, TMP_DIR
+export type SeatbeltProfileKind = 'shell' | 'cli';
 
-(deny default)
-
-(allow process-fork)
+const SHARED_READ_ALLOWLIST = `(allow process-fork)
 (allow process-exec)
 (allow signal (target same-sandbox))
 (allow sysctl-read)
@@ -47,18 +43,9 @@ const MINIMAL_AGENT_SHELL_SB = `(version 1)
   (literal "/dev/urandom")
   (literal "/dev/tty")
   (subpath "/dev/fd")
-)
+)`;
 
-(allow file-read* file-write*
-  (subpath (param "WRITABLE_DIR"))
-  (subpath (param "TMP_DIR"))
-  (subpath "/private/tmp")
-  (subpath "/private/var/folders")
-  (literal "/dev/null")
-  (literal "/dev/tty")
-)
-
-;; Hard deny sensitive host areas
+const SHARED_SENSITIVE_DENYLIST = `;; Hard deny sensitive host areas (FR-SEC-04)
 (deny file-read* file-write*
   (subpath (string-append (param "HOME_DIR") "/.ssh"))
   (subpath (string-append (param "HOME_DIR") "/.aws"))
@@ -73,25 +60,101 @@ const MINIMAL_AGENT_SHELL_SB = `(version 1)
   (subpath (string-append (param "HOME_DIR") "/.agent-hub/data"))
   (subpath (string-append (param "HOME_DIR") "/.agent-hub/backups"))
   (subpath (string-append (param "HOME_DIR") "/.agent-hub/run"))
+  (literal (string-append (param "HOME_DIR") "/.agent-hub/run/console.token"))
   (literal (string-append (param "HOME_DIR") "/.agent-hub/hub.yaml"))
   (literal (string-append (param "HOME_DIR") "/.agent-hub/policy.yaml"))
+)`;
+
+export const AGENT_SHELL_SB = `(version 1)
+;; MsAiPowerStation - Strict Offline Seatbelt Profile (agent-shell.sb)
+;; Params (-D): WRITABLE_DIR, HOME_DIR, TMP_DIR, GIT_WORKTREE_META_DIR, GIT_AGENT_REFS_DIR
+
+(deny default)
+
+${SHARED_READ_ALLOWLIST}
+
+(allow file-read* file-write*
+  (subpath (param "WRITABLE_DIR"))
+  (subpath (param "TMP_DIR"))
+  (subpath (param "GIT_WORKTREE_META_DIR"))
+  (subpath (param "GIT_AGENT_REFS_DIR"))
+  (subpath "/private/tmp")
+  (subpath "/private/var/folders")
+  (literal "/dev/null")
+  (literal "/dev/tty")
 )
+
+${SHARED_SENSITIVE_DENYLIST}
 
 (deny network*)
 `;
 
-export function ensureSeatbeltProfile(sandboxDir: string): string {
+export const AGENT_CLI_SB = `(version 1)
+;; MsAiPowerStation - Controlled Pro CLI Seatbelt Profile (agent-cli.sb)
+;; Allows Codex / Gemini CLI auth state + outbound HTTPS 443 / DNS 53 only.
+;; Explicitly blocks loopback (127.0.0.1 / ::1), IMDS (169.254.169.254), inbound & bind.
+;; Params (-D): WRITABLE_DIR, HOME_DIR, TMP_DIR, GIT_WORKTREE_META_DIR, GIT_AGENT_REFS_DIR
+
+(deny default)
+
+${SHARED_READ_ALLOWLIST}
+
+(allow file-read* file-write*
+  (subpath (param "WRITABLE_DIR"))
+  (subpath (param "TMP_DIR"))
+  (subpath (param "GIT_WORKTREE_META_DIR"))
+  (subpath (param "GIT_AGENT_REFS_DIR"))
+  (subpath (string-append (param "HOME_DIR") "/.codex"))
+  (subpath (string-append (param "HOME_DIR") "/.gemini"))
+  (subpath "/private/tmp")
+  (subpath "/private/var/folders")
+  (literal "/dev/null")
+  (literal "/dev/tty")
+)
+
+;; DNS + outbound HTTPS 443 only
+(allow network-outbound
+  (literal "/private/var/run/mDNSResponder")
+  (remote ip "*:53")
+  (remote tcp "*:443")
+)
+
+;; Block SSRF / local admin console / cloud metadata / listening sockets
+(deny network-inbound)
+(deny network-bind)
+(deny network-outbound
+  (remote ip "127.0.0.1:*")
+  (remote ip "::1:*")
+  (remote ip "169.254.169.254:*")
+)
+
+${SHARED_SENSITIVE_DENYLIST}
+`;
+
+export function ensureSeatbeltProfiles(sandboxDir: string): {
+  shellProfilePath: string;
+  cliProfilePath: string;
+} {
   fs.mkdirSync(sandboxDir, { recursive: true, mode: 0o755 });
-  const profilePath = path.join(sandboxDir, 'agent-shell.sb');
-  if (!fs.existsSync(profilePath)) {
-    fs.writeFileSync(profilePath, MINIMAL_AGENT_SHELL_SB, { encoding: 'utf8', mode: 0o644 });
-  }
-  return profilePath;
+  const shellProfilePath = path.join(sandboxDir, 'agent-shell.sb');
+  const cliProfilePath = path.join(sandboxDir, 'agent-cli.sb');
+  fs.writeFileSync(shellProfilePath, AGENT_SHELL_SB, { encoding: 'utf8', mode: 0o644 });
+  fs.writeFileSync(cliProfilePath, AGENT_CLI_SB, { encoding: 'utf8', mode: 0o644 });
+  return { shellProfilePath, cliProfilePath };
 }
 
-/** 最小化 Env Scrubbing（FR-SEC-04：绝不透传 process.env，零凭据注入） */
-export function buildScrubbedShellEnv(tmpDir: string): Record<string, string> {
-  return {
+export function ensureSeatbeltProfile(sandboxDir: string): string {
+  return ensureSeatbeltProfiles(sandboxDir).shellProfilePath;
+}
+
+/**
+ * 最小化 Env Scrubbing（FR-SEC-04：绝不透传 process.env，按角色白名单构造，受控 Shell 零凭据）
+ */
+export function buildScrubbedEnv(
+  role: SeatbeltProfileKind,
+  tmpDir: string,
+): Record<string, string> {
+  const base: Record<string, string> = {
     PATH: process.env['PATH'] ?? '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin',
     HOME: os.homedir(),
     TMPDIR: tmpDir,
@@ -102,6 +165,21 @@ export function buildScrubbedShellEnv(tmpDir: string): Record<string, string> {
     CI: 'true',
     GIT_CONFIG_NOSYSTEM: '1',
   };
+
+  if (role === 'cli') {
+    // Allow explicit proxy vars only if configured for outbound HTTPS CLI access
+    for (const proxyKey of ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy']) {
+      const val = process.env[proxyKey];
+      if (val) base[proxyKey] = val;
+    }
+  }
+
+  return base;
+}
+
+/** Backward-compatible alias for shell role */
+export function buildScrubbedShellEnv(tmpDir: string): Record<string, string> {
+  return buildScrubbedEnv('shell', tmpDir);
 }
 
 export function killProcessGroup(pid: number): void {
@@ -126,6 +204,9 @@ export interface SeatbeltExecOptions {
   sandboxDir: string;
   writableDir: string;
   runId: string;
+  profile?: SeatbeltProfileKind;
+  gitWorktreeMetaDir?: string;
+  gitAgentRefsDir?: string;
   timeoutMs?: number;
   maxOutputBytes?: number;
   abortSignal?: AbortSignal;
@@ -143,8 +224,8 @@ export interface SeatbeltExecResult {
 }
 
 /**
- * FR-SEC-04 / FR-SEC-06 受控 Shell 执行器：
- * - 强制通过 /usr/bin/sandbox-exec 运行 agent-shell.sb（严禁降级裸跑）
+ * FR-SEC-04 / FR-SEC-06 受控执行器：
+ * - 强制通过 /usr/bin/sandbox-exec 运行 agent-shell.sb 或 agent-cli.sb（严禁降级裸跑）
  * - detached: true 独立进程组，超时/取消时 process.kill(-pgid, 'SIGKILL') 清剿整个进程树
  */
 export function runInSeatbelt(opts: SeatbeltExecOptions): Promise<SeatbeltExecResult> {
@@ -155,6 +236,16 @@ export function runInSeatbelt(opts: SeatbeltExecOptions): Promise<SeatbeltExecRe
   fs.mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
   const tmpReal = fs.realpathSync(tmpDir);
 
+  const gitMetaReal =
+    opts.gitWorktreeMetaDir && fs.existsSync(opts.gitWorktreeMetaDir)
+      ? fs.realpathSync(opts.gitWorktreeMetaDir)
+      : tmpReal;
+  const gitRefsReal =
+    opts.gitAgentRefsDir && fs.existsSync(opts.gitAgentRefsDir)
+      ? fs.realpathSync(opts.gitAgentRefsDir)
+      : tmpReal;
+
+  const profileKind: SeatbeltProfileKind = opts.profile ?? 'shell';
   const useDirect = opts.allowDirectProcessGroupForNestedSandboxTest === true;
   if (!useDirect && !fs.existsSync('/usr/bin/sandbox-exec')) {
     throw new HubError(
@@ -164,8 +255,9 @@ export function runInSeatbelt(opts: SeatbeltExecOptions): Promise<SeatbeltExecRe
     );
   }
 
-  const profilePath = ensureSeatbeltProfile(opts.sandboxDir);
-  const env = buildScrubbedShellEnv(tmpReal);
+  const profiles = ensureSeatbeltProfiles(opts.sandboxDir);
+  const profilePath = profileKind === 'cli' ? profiles.cliProfilePath : profiles.shellProfilePath;
+  const env = buildScrubbedEnv(profileKind, tmpReal);
   const spawnBin = useDirect ? opts.command : '/usr/bin/sandbox-exec';
   const spawnArgs = useDirect
     ? (opts.args ?? [])
@@ -178,6 +270,10 @@ export function runInSeatbelt(opts: SeatbeltExecOptions): Promise<SeatbeltExecRe
         `HOME_DIR=${homeDir}`,
         '-D',
         `TMP_DIR=${tmpReal}`,
+        '-D',
+        `GIT_WORKTREE_META_DIR=${gitMetaReal}`,
+        '-D',
+        `GIT_AGENT_REFS_DIR=${gitRefsReal}`,
         '--',
         opts.command,
         ...(opts.args ?? []),
